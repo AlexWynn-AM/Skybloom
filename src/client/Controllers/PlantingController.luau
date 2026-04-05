@@ -1,0 +1,160 @@
+--!strict
+-- PlantingController: Handles bloom point interaction and planting UI
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local CollectionService = game:GetService("CollectionService")
+local UserInputService = game:GetService("UserInputService")
+
+local PlantingController = {}
+
+local BloomPointConfig = require(ReplicatedStorage.Shared.Config.BloomPointConfig)
+local AffinityConfig = require(ReplicatedStorage.Shared.Config.AffinityConfig)
+
+local INTERACT_RANGE = BloomPointConfig.PLANT_RANGE
+local player: Player = nil :: any
+local playerAffinity = ""
+local nearestBloomPoint: BasePart? = nil
+local promptGui: ScreenGui? = nil
+local promptFrame: Frame? = nil
+
+local function createPromptUI(): (ScreenGui, Frame)
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "PlantingPrompt"
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.Parent = player.PlayerGui
+
+	local frame = Instance.new("Frame")
+	frame.Name = "PromptFrame"
+	frame.Size = UDim2.fromOffset(220, 60)
+	frame.Position = UDim2.new(0.5, 0, 0.75, 0)
+	frame.AnchorPoint = Vector2.new(0.5, 0.5)
+	frame.BackgroundColor3 = Color3.fromRGB(20, 20, 30)
+	frame.BackgroundTransparency = 0.2
+	frame.Visible = false
+	frame.Parent = gui
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 12)
+	corner.Parent = frame
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(255, 240, 150)
+	stroke.Thickness = 2
+	stroke.Transparency = 0.3
+	stroke.Parent = frame
+
+	local label = Instance.new("TextLabel")
+	label.Name = "PromptText"
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.Text = "[E] Plant Seed"
+	label.TextColor3 = Color3.fromRGB(255, 240, 200)
+	label.TextSize = 18
+	label.Font = Enum.Font.GothamBold
+	label.Parent = frame
+
+	return gui, frame
+end
+
+function PlantingController.Init(plr: Player)
+	player = plr
+end
+
+function PlantingController.Start()
+	local events = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Events")
+
+	-- Create prompt UI
+	promptGui, promptFrame = createPromptUI()
+
+	-- Listen for affinity assignment
+	events.AffinityAssigned.OnClientEvent:Connect(function(data: any)
+		if data and data.affinity then
+			playerAffinity = data.affinity
+
+			-- Update prompt color to match affinity
+			if promptFrame then
+				local affinityData = AffinityConfig.GetAffinity(playerAffinity)
+				if affinityData then
+					local stroke = promptFrame:FindFirstChildOfClass("UIStroke")
+					if stroke then
+						stroke.Color = affinityData.color
+					end
+				end
+			end
+		end
+	end)
+
+	-- Proximity check loop
+	RunService.Heartbeat:Connect(function()
+		local character = player.Character
+		local rootPart = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if not rootPart then
+			if promptFrame then
+				promptFrame.Visible = false
+			end
+			return
+		end
+
+		nearestBloomPoint = nil
+		local nearestDist = INTERACT_RANGE
+
+		for _, marker in CollectionService:GetTagged("BloomPoint") do
+			if not marker:IsA("BasePart") then
+				continue
+			end
+
+			local dist = (rootPart.Position - marker.Position).Magnitude
+			if dist < nearestDist then
+				-- Check affinity compatibility
+				local accepted = marker:GetAttribute("AcceptedAffinity") :: string
+				if accepted == "Any" or accepted == playerAffinity then
+					local currentBloom = marker:GetAttribute("CurrentBloom") :: number? or 0
+					if currentBloom < BloomPointConfig.DEFAULT_MAX_BLOOM then
+						nearestDist = dist
+						nearestBloomPoint = marker :: BasePart
+					end
+				end
+			end
+		end
+
+		-- Show/hide prompt
+		if promptFrame then
+			if nearestBloomPoint then
+				promptFrame.Visible = true
+				-- Pulse the bloom point marker
+				if nearestBloomPoint.Transparency > 0.3 then
+					TweenService:Create(nearestBloomPoint, TweenInfo.new(0.3), {
+						Transparency = 0.3,
+					}):Play()
+				end
+			else
+				promptFrame.Visible = false
+			end
+		end
+	end)
+
+	-- Plant on E key or touch
+	UserInputService.InputBegan:Connect(function(input, gameProcessed)
+		if gameProcessed then
+			return
+		end
+
+		if input.KeyCode == Enum.KeyCode.E or input.KeyCode == Enum.KeyCode.F then
+			if nearestBloomPoint then
+				local bpId = nearestBloomPoint:GetAttribute("BloomPointId") :: string?
+				if bpId then
+					events.PlantSeed:FireServer(bpId)
+				end
+			end
+		end
+	end)
+
+	-- Request affinity on join
+	events.RequestAffinity:FireServer()
+end
+
+return PlantingController

@@ -4,6 +4,30 @@
 
 local Colors = {}
 
+-- Affinity colors
+Colors.Affinity = {
+	Flora = Color3.fromRGB(80, 200, 80),
+	Crystal = Color3.fromRGB(180, 100, 255),
+	Aqua = Color3.fromRGB(60, 170, 255),
+	Luminance = Color3.fromRGB(255, 210, 80),
+}
+
+-- Biome accent colors (for UI, not geometry)
+Colors.Biome = {
+	hearth = Color3.fromRGB(255, 220, 180),
+	verdant_rise = Color3.fromRGB(120, 200, 100),
+	crystal_depths = Color3.fromRGB(160, 120, 220),
+	coral_shallows = Color3.fromRGB(100, 190, 220),
+	starlight_canopy = Color3.fromRGB(180, 170, 240),
+}
+
+-- Bloom visual states
+Colors.Bloom = {
+	Barren = Color3.fromRGB(120, 115, 110),
+	Essence = Color3.fromRGB(255, 240, 150),
+	EssenceGlow = Color3.fromRGB(255, 255, 200),
+}
+
 -- Rarity colors (standard Roblox convention)
 Colors.Rarity = {
 	Common = Color3.fromRGB(180, 180, 180),

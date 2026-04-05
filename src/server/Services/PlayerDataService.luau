@@ -9,17 +9,23 @@ local RunService = game:GetService("RunService")
 local PlayerDataService = {}
 
 -- Configuration
-local DATA_STORE_NAME = "PlayerData_v1"
+local DATA_STORE_NAME = "Skybloom_PlayerData_v1"
 local AUTO_SAVE_INTERVAL = 300 -- 5 minutes
 local DATA_TEMPLATE = {
-	coins = 0,
-	level = 1,
-	xp = 0,
-	inventory = {},
+	essence = 0,
+	affinity = "",
+	totalEssencePlanted = 0,
+	bloomContributions = {},
+	tutorialComplete = false,
+	biomesVisited = {},
 	settings = {
 		musicVolume = 0.5,
 		sfxVolume = 0.8,
+		particleQuality = "auto",
 	},
+	firstJoinTimestamp = 0,
+	lastPlayedTimestamp = 0,
+	playTimeSeconds = 0,
 }
 
 -- State
