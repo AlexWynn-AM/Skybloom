@@ -15,9 +15,13 @@ local PlayerDataService: any = nil
 local WorldStateService: any = nil
 local AffinityService: any = nil
 local IslandUnlockService: any = nil
+local AffinityConfig: any = nil
 
--- Cooldown tracking
-local plantCooldowns: { [string]: number } = {} -- "userId_bpId" -> timestamp
+-- Cooldown tracking per player (not per bloom point — server picks the next point)
+local plantCooldowns: { [number]: number } = {} -- userId -> last plant timestamp
+
+-- Track which bloom point index each player should plant at next on each island
+local playerBloomIndex: { [string]: number } = {} -- "userId_islandId" -> index
 
 function BloomService.Init()
 	local Services = ServerScriptService.Server.Services
@@ -25,6 +29,7 @@ function BloomService.Init()
 	WorldStateService = require(Services.WorldStateService)
 	AffinityService = require(Services.AffinityService)
 	IslandUnlockService = require(Services.IslandUnlockService)
+	AffinityConfig = require(ReplicatedStorage.Shared.Config.AffinityConfig)
 end
 
 function BloomService.Start()
@@ -35,7 +40,7 @@ function BloomService.Start()
 	end)
 end
 
-function BloomService.HandlePlant(player: Player, bloomPointId: string)
+function BloomService.HandlePlant(player: Player, _requestedBloomPointId: string)
 	local events = ReplicatedStorage.Remotes.Events
 
 	-- 1. Validate player data exists
@@ -50,20 +55,13 @@ function BloomService.HandlePlant(player: Player, bloomPointId: string)
 		return
 	end
 
-	-- 3. Find the bloom point in the world
-	local bloomPoint: BasePart? = nil
-	for _, marker in CollectionService:GetTagged("BloomPoint") do
-		if marker:GetAttribute("BloomPointId") == bloomPointId then
-			bloomPoint = marker :: BasePart
-			break
-		end
-	end
-
-	if not bloomPoint then
+	-- 3. Check global plant cooldown for this player
+	local now = tick()
+	if plantCooldowns[player.UserId] and (now - plantCooldowns[player.UserId]) < BloomPointConfig.PLANT_COOLDOWN then
 		return
 	end
 
-	-- 4. Validate proximity
+	-- 4. Validate player position
 	local character = player.Character
 	if not character then
 		return
@@ -73,78 +71,180 @@ function BloomService.HandlePlant(player: Player, bloomPointId: string)
 		return
 	end
 
-	local distance = (rootPart.Position - bloomPoint.Position).Magnitude
-	if distance > BloomPointConfig.PLANT_RANGE then
+	-- 5. Gather all plantable bloom points in range, sorted by distance
+	local candidates = {}
+	for _, marker in CollectionService:GetTagged("BloomPoint") do
+		if not marker:IsA("BasePart") then
+			continue
+		end
+
+		local dist = (rootPart.Position - marker.Position).Magnitude
+		if dist > BloomPointConfig.PLANT_RANGE then
+			continue
+		end
+
+		local acceptedAffinity = marker:GetAttribute("AcceptedAffinity") :: string
+		if acceptedAffinity ~= "Any" and acceptedAffinity ~= affinity then
+			continue
+		end
+
+		local currentBloom = marker:GetAttribute("CurrentBloom") :: number? or 0
+		if currentBloom >= BloomPointConfig.DEFAULT_MAX_BLOOM then
+			continue
+		end
+
+		table.insert(candidates, { marker = marker, dist = dist })
+	end
+
+	if #candidates == 0 then
 		return
 	end
 
-	-- 5. Validate affinity match
-	local acceptedAffinity = bloomPoint:GetAttribute("AcceptedAffinity") :: string
-	if acceptedAffinity ~= "Any" and acceptedAffinity ~= affinity then
-		return
-	end
+	-- Sort by distance so cycling is spatial
+	table.sort(candidates, function(a, b) return a.dist < b.dist end)
 
-	-- 6. Check cooldown
-	local cooldownKey = player.UserId .. "_" .. bloomPointId
-	local now = tick()
-	if plantCooldowns[cooldownKey] and (now - plantCooldowns[cooldownKey]) < BloomPointConfig.PLANT_COOLDOWN then
-		return
-	end
+	-- 6. Pick the next bloom point in the cycle for this island
+	local islandId = (candidates[1].marker :: BasePart):GetAttribute("IslandId") :: string
+	local cycleKey = player.UserId .. "_" .. islandId
+	local idx = (playerBloomIndex[cycleKey] or 0) % #candidates + 1
+	playerBloomIndex[cycleKey] = idx
 
-	-- 7. Check bloom point not maxed
-	local currentBloom = bloomPoint:GetAttribute("CurrentBloom") :: number
-	if currentBloom >= BloomPointConfig.DEFAULT_MAX_BLOOM then
-		return
-	end
+	local bloomPoint = candidates[idx].marker :: BasePart
+	local bloomPointId = bloomPoint:GetAttribute("BloomPointId") :: string
+	local currentBloom = bloomPoint:GetAttribute("CurrentBloom") :: number? or 0
 
-	-- 8. Check player has enough essence
+	-- 7. Check player has enough essence
 	local cost = BloomPointConfig.BASE_PLANT_COST
 	if data.essence < cost then
 		return
 	end
 
-	-- 9. Apply! Deduct essence
+	-- 8. Apply! Deduct essence
 	data.essence -= cost
 	data.totalEssencePlanted += cost
 
-	-- 10. Apply bloom to world state
-	local islandId = bloomPoint:GetAttribute("IslandId") :: string
+	-- 9. Apply bloom to world state
 	local success = WorldStateService.AddBloom(islandId, bloomPointId, affinity, BloomPointConfig.BASE_PLANT_AMOUNT)
 
 	if not success then
-		-- Refund on failure
 		data.essence += cost
 		data.totalEssencePlanted -= cost
 		return
 	end
 
-	-- 11. Update bloom point attribute
+	-- 10. Update bloom point attribute and visual
 	local newBloom = (currentBloom + BloomPointConfig.BASE_PLANT_AMOUNT)
-	bloomPoint:SetAttribute("CurrentBloom", math.min(newBloom, BloomPointConfig.DEFAULT_MAX_BLOOM))
+	local clampedBloom = math.min(newBloom, BloomPointConfig.DEFAULT_MAX_BLOOM)
+	bloomPoint:SetAttribute("CurrentBloom", clampedBloom)
 
-	-- 12. Track contribution
+	local bloomPercent = clampedBloom / BloomPointConfig.DEFAULT_MAX_BLOOM
+	local affinityData = AffinityConfig.GetAffinity(affinity)
+	local bloomColor = if affinityData then affinityData.color else Color3.fromRGB(200, 200, 200)
+
+	-- Store base Y on first plant
+	local baseY = bloomPoint:GetAttribute("BaseY") :: number?
+	if not baseY then
+		baseY = bloomPoint.Position.Y
+		bloomPoint:SetAttribute("BaseY", baseY)
+	end
+
+	-- Stage 1 (0-25%): small glowing mound
+	-- Stage 2 (25-50%): medium structure with a sprout
+	-- Stage 3 (50-75%): tall structure with secondary growths
+	-- Stage 4 (75-100%): full bloom with crown piece
+	local stage = math.clamp(math.ceil(bloomPercent * 4), 1, 4)
+	local prevStage = bloomPoint:GetAttribute("BloomStage") :: number? or 0
+	bloomPoint:SetAttribute("BloomStage", stage)
+
+	-- Update the base marker
+	bloomPoint.Color = bloomColor
+	bloomPoint.Material = Enum.Material.Neon
+	bloomPoint.Transparency = 0.3 - (bloomPercent * 0.3) -- 0.3 -> 0 (fully opaque)
+	local baseWidth = 3 + bloomPercent * 4
+	local baseHeight = 1 + bloomPercent * 3
+	bloomPoint.Size = Vector3.new(baseWidth, baseHeight, baseWidth)
+	bloomPoint.Position = Vector3.new(bloomPoint.Position.X, baseY + baseHeight / 2, bloomPoint.Position.Z)
+
+	-- Add growth parts at stage transitions
+	if stage > prevStage then
+		local bpPos = Vector3.new(bloomPoint.Position.X, baseY, bloomPoint.Position.Z)
+
+		if stage >= 2 and not bloomPoint:FindFirstChild("Sprout") then
+			local sprout = Instance.new("Part")
+			sprout.Name = "Sprout"
+			sprout.Shape = Enum.PartType.Cylinder
+			sprout.Size = Vector3.new(8, 2, 2)
+			sprout.CFrame = CFrame.new(bpPos + Vector3.new(0, 5, 0)) * CFrame.Angles(0, 0, math.rad(90))
+			sprout.Anchored = true
+			sprout.CanCollide = false
+			sprout.Material = Enum.Material.Neon
+			sprout.Color = bloomColor
+			sprout.Transparency = 0.2
+			sprout.Parent = bloomPoint
+		end
+
+		if stage >= 3 and not bloomPoint:FindFirstChild("Branch1") then
+			for i = 1, 3 do
+				local branch = Instance.new("Part")
+				branch.Name = "Branch" .. i
+				local angle = (i / 3) * math.pi * 2
+				local offX = math.cos(angle) * 3
+				local offZ = math.sin(angle) * 3
+				branch.Size = Vector3.new(1.5, 6, 1.5)
+				branch.Position = bpPos + Vector3.new(offX, 4, offZ)
+				branch.Anchored = true
+				branch.CanCollide = false
+				branch.Material = Enum.Material.Neon
+				branch.Color = bloomColor
+				branch.Transparency = 0.3
+				branch.Parent = bloomPoint
+			end
+		end
+
+		if stage >= 4 and not bloomPoint:FindFirstChild("Crown") then
+			local crown = Instance.new("Part")
+			crown.Name = "Crown"
+			crown.Shape = Enum.PartType.Ball
+			crown.Size = Vector3.new(8, 8, 8)
+			crown.Position = bpPos + Vector3.new(0, 10, 0)
+			crown.Anchored = true
+			crown.CanCollide = false
+			crown.Material = Enum.Material.Neon
+			crown.Color = bloomColor
+			crown.Transparency = 0.3
+			crown.Parent = bloomPoint
+
+			local light = Instance.new("PointLight")
+			light.Color = bloomColor
+			light.Brightness = 2
+			light.Range = 30
+			light.Parent = crown
+		end
+	end
+
+	-- 11. Track contribution
 	data.bloomContributions[islandId] = (data.bloomContributions[islandId] or 0) + BloomPointConfig.BASE_PLANT_AMOUNT
 
-	-- 13. Set cooldown
-	plantCooldowns[cooldownKey] = now
+	-- 12. Set cooldown
+	plantCooldowns[player.UserId] = now
 
-	-- 14. Notify all clients of bloom change
+	-- 13. Notify all clients of bloom change
 	events.BloomStateUpdated:FireAllClients({
 		islandId = islandId,
 		bloomPointId = bloomPointId,
-		newBloom = bloomPoint:GetAttribute("CurrentBloom"),
+		newBloom = clampedBloom,
 		affinity = affinity,
 		planterUserId = player.UserId,
 		islandBloomPercent = WorldStateService.GetIslandBloomPercent(islandId),
 	})
 
-	-- 15. Notify planting player of essence change
+	-- 14. Notify planting player of essence change
 	events.EssenceUpdated:FireClient(player, { newAmount = data.essence })
 
-	-- 16. Check island unlock conditions
+	-- 15. Check island unlock conditions
 	IslandUnlockService.CheckUnlocks()
 
-	-- 17. Track first-time gardener
+	-- 16. Track first-time gardener
 	if data.totalEssencePlanted == cost then
 		WorldStateService.TrackGardener(player.UserId)
 	end

@@ -96,6 +96,8 @@ local function createHUD()
 	listLayout.Parent = notificationFrame
 end
 
+local MAX_NOTIFICATIONS = 3
+
 local function showNotification(text: string, color: Color3?, duration: number?)
 	if not notificationFrame then
 		return
@@ -103,6 +105,18 @@ local function showNotification(text: string, color: Color3?, duration: number?)
 
 	local dur = duration or 3
 	local col = color or THEME.Accent
+
+	-- Remove oldest notifications if at cap
+	local children = {}
+	for _, child in notificationFrame:GetChildren() do
+		if child:IsA("Frame") then
+			table.insert(children, child)
+		end
+	end
+	while #children >= MAX_NOTIFICATIONS do
+		children[1]:Destroy()
+		table.remove(children, 1)
+	end
 
 	local toast = Instance.new("Frame")
 	toast.Size = UDim2.fromOffset(380, 40)
@@ -179,19 +193,34 @@ function HUDController.Start()
 		end
 	end)
 
-	-- Affinity assignment
+	-- Affinity assignment / switch
+	local hasHadAffinity = false
 	events.AffinityAssigned.OnClientEvent:Connect(function(data: any)
 		if data and data.affinity then
+			local oldAffinity = affinity
 			affinity = data.affinity
 			updateAffinityDisplay()
-			showNotification("You are a " .. affinity .. " Gardener!", AffinityConfig.GetColor(affinity), 5)
+
+			if hasHadAffinity then
+				-- This is a switch — level-up moment!
+				showNotification("AFFINITY EVOLVED!", Color3.fromRGB(255, 255, 255), 4)
+				showNotification("Now channeling " .. affinity .. " energy!", AffinityConfig.GetColor(affinity), 5)
+			else
+				showNotification("You are a " .. affinity .. " Gardener!", AffinityConfig.GetColor(affinity), 5)
+			end
+			hasHadAffinity = true
 		end
 	end)
 
-	-- Bloom notifications
+	-- Bloom notifications (only show at milestones, not every plant)
+	local lastBloomNotifyTime = 0
 	events.BloomStateUpdated.OnClientEvent:Connect(function(data: any)
 		if data.planterUserId == player.UserId then
-			showNotification("Seed planted! Bloom spreading...", AffinityConfig.GetColor(data.affinity or ""))
+			local now = tick()
+			if now - lastBloomNotifyTime > 5 then
+				lastBloomNotifyTime = now
+				showNotification("Seed planted! Bloom spreading...", AffinityConfig.GetColor(data.affinity or ""))
+			end
 		end
 	end)
 

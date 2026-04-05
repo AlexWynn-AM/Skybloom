@@ -6,6 +6,8 @@ local Players = game:GetService("Players")
 local DataStoreService = game:GetService("DataStoreService")
 local RunService = game:GetService("RunService")
 
+local IS_STUDIO = RunService:IsStudio()
+
 local PlayerDataService = {}
 
 -- Configuration
@@ -61,6 +63,12 @@ local function reconcile(data: { [string]: any }, template: { [string]: any }): 
 end
 
 local function loadData(player: Player): { [string]: any }?
+	-- In Studio, skip DataStore and return a fresh template
+	if IS_STUDIO then
+		print("[PlayerDataService] Studio mode: using in-memory data for", player.Name)
+		return deepCopy(DATA_TEMPLATE)
+	end
+
 	local key = "Player_" .. player.UserId
 
 	local success, result = pcall(function()
@@ -80,6 +88,10 @@ local function loadData(player: Player): { [string]: any }?
 end
 
 local function saveData(userId: number): boolean
+	if IS_STUDIO then
+		return true -- No-op in Studio
+	end
+
 	local data = playerData[userId]
 	if not data then
 		return false

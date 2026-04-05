@@ -16,9 +16,12 @@ local AffinityConfig = require(ReplicatedStorage.Shared.Config.AffinityConfig)
 local INTERACT_RANGE = BloomPointConfig.PLANT_RANGE
 local player: Player = nil :: any
 local playerAffinity = ""
-local nearestBloomPoint: BasePart? = nil
+local isNearBloomPoint = false
+local canSwitchAffinity = false -- true when all nearby same-affinity points are maxed
 local promptGui: ScreenGui? = nil
 local promptFrame: Frame? = nil
+local promptLabel: TextLabel? = nil
+local lastPlantTime = 0
 
 local function createPromptUI(): (ScreenGui, Frame)
 	local gui = Instance.new("ScreenGui")
@@ -56,6 +59,7 @@ local function createPromptUI(): (ScreenGui, Frame)
 	label.TextSize = 18
 	label.Font = Enum.Font.GothamBold
 	label.Parent = frame
+	promptLabel = label
 
 	return gui, frame
 end
@@ -88,67 +92,90 @@ function PlantingController.Start()
 		end
 	end)
 
-	-- Proximity check loop
+	-- Proximity check loop — just detect if any bloom point is nearby
 	RunService.Heartbeat:Connect(function()
 		local character = player.Character
 		local rootPart = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if not rootPart then
+			isNearBloomPoint = false
 			if promptFrame then
 				promptFrame.Visible = false
 			end
 			return
 		end
 
-		nearestBloomPoint = nil
-		local nearestDist = INTERACT_RANGE
+		isNearBloomPoint = false
+		canSwitchAffinity = false
+
+		local nearbyMatchTotal = 0
+		local nearbyMatchMaxed = 0
+		local nearbyOtherAvailable = false
 
 		for _, marker in CollectionService:GetTagged("BloomPoint") do
 			if not marker:IsA("BasePart") then
 				continue
 			end
-
 			local dist = (rootPart.Position - marker.Position).Magnitude
-			if dist < nearestDist then
-				-- Check affinity compatibility
-				local accepted = marker:GetAttribute("AcceptedAffinity") :: string
-				if accepted == "Any" or accepted == playerAffinity then
-					local currentBloom = marker:GetAttribute("CurrentBloom") :: number? or 0
-					if currentBloom < BloomPointConfig.DEFAULT_MAX_BLOOM then
-						nearestDist = dist
-						nearestBloomPoint = marker :: BasePart
+			if dist >= INTERACT_RANGE * 3 then -- wider check for switch detection
+				continue
+			end
+
+			local accepted = marker:GetAttribute("AcceptedAffinity") :: string?
+			local currentBloom = marker:GetAttribute("CurrentBloom") :: number? or 0
+			local isMaxed = currentBloom >= BloomPointConfig.DEFAULT_MAX_BLOOM
+
+			if accepted == "Any" or accepted == playerAffinity then
+				if dist < INTERACT_RANGE then
+					nearbyMatchTotal += 1
+					if isMaxed then
+						nearbyMatchMaxed += 1
+					else
+						isNearBloomPoint = true
 					end
+				end
+			else
+				if not isMaxed then
+					nearbyOtherAvailable = true
 				end
 			end
 		end
 
-		-- Show/hide prompt
-		if promptFrame then
-			if nearestBloomPoint then
+		-- If all nearby same-affinity points are maxed and there are other affinities available
+		if nearbyMatchTotal > 0 and nearbyMatchMaxed >= nearbyMatchTotal and nearbyOtherAvailable then
+			canSwitchAffinity = true
+		end
+
+		if promptFrame and promptLabel then
+			if isNearBloomPoint then
+				promptLabel.Text = "[E] Plant Seed"
 				promptFrame.Visible = true
-				-- Pulse the bloom point marker
-				if nearestBloomPoint.Transparency > 0.3 then
-					TweenService:Create(nearestBloomPoint, TweenInfo.new(0.3), {
-						Transparency = 0.3,
-					}):Play()
-				end
+			elseif canSwitchAffinity then
+				promptLabel.Text = "[T] Switch Affinity"
+				promptFrame.Visible = true
 			else
 				promptFrame.Visible = false
 			end
 		end
 	end)
 
-	-- Plant on E key or touch
+	-- Plant on E key, switch affinity on T key
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
 		if gameProcessed then
 			return
 		end
 
 		if input.KeyCode == Enum.KeyCode.E or input.KeyCode == Enum.KeyCode.F then
-			if nearestBloomPoint then
-				local bpId = nearestBloomPoint:GetAttribute("BloomPointId") :: string?
-				if bpId then
-					events.PlantSeed:FireServer(bpId)
+			if isNearBloomPoint then
+				local now = tick()
+				if now - lastPlantTime < BloomPointConfig.PLANT_COOLDOWN then
+					return
 				end
+				lastPlantTime = now
+				events.PlantSeed:FireServer("")
+			end
+		elseif input.KeyCode == Enum.KeyCode.T then
+			if canSwitchAffinity then
+				events.CycleAffinity:FireServer()
 			end
 		end
 	end)

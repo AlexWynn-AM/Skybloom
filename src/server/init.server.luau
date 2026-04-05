@@ -24,6 +24,7 @@ local eventNames = {
 	"CollectEssence",
 	"PlantSeed",
 	"RequestAffinity",
+	"CycleAffinity",
 	"CompleteTutorial",
 	-- Server → Client (state replication)
 	"BloomStateUpdated",
@@ -64,10 +65,18 @@ local loadedServices = {}
 
 for _, module in Services:GetChildren() do
 	if module:IsA("ModuleScript") then
-		local service = require(module)
+		local ok, result = pcall(require, module)
+		if not ok then
+			warn("[Skybloom] Failed to require service", module.Name, ":", result)
+			continue
+		end
+		local service = result
 		loadedServices[module.Name] = service
 		if service.Init then
-			service.Init()
+			local initOk, initErr = pcall(service.Init)
+			if not initOk then
+				warn("[Skybloom] Failed to Init service", module.Name, ":", initErr)
+			end
 		end
 	end
 end
@@ -77,7 +86,10 @@ print("[Skybloom] Services initialized")
 -- Build the world (after services init, before services start)
 local Builders = ServerScriptService.Server.Builders
 local WorldBuilder = require(Builders.WorldBuilder)
-WorldBuilder.Build()
+local buildOk, buildErr = pcall(WorldBuilder.Build)
+if not buildOk then
+	warn("[Skybloom] WorldBuilder.Build() FAILED:", buildErr)
+end
 
 print("[Skybloom] World built")
 

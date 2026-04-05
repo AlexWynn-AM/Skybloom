@@ -16,7 +16,7 @@ BloomPointConfig.DEFAULT_MAX_BLOOM = 100
 BloomPointConfig.PLANT_RANGE = 15
 
 -- Cooldown between plants at same point (seconds)
-BloomPointConfig.PLANT_COOLDOWN = 2
+BloomPointConfig.PLANT_COOLDOWN = 10
 
 -- Growth archetypes per biome
 -- Each defines what visual elements appear at bloom points in that biome

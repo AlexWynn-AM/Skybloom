@@ -16,6 +16,9 @@
 			},
 			"Assets": {
 				"$path": "assets"
+			},
+			"Packages": {
+				"$path": "Packages"
 			}
 		},
 
@@ -24,6 +27,9 @@
 			"$ignoreUnknownInstances": true,
 			"Server": {
 				"$path": "src/server"
+			},
+			"ServerPackages": {
+				"$path": "ServerPackages"
 			}
 		},
 
