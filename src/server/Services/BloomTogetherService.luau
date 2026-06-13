@@ -17,11 +17,63 @@ local AffinityService: any = nil
 local CHECK_INTERVAL = 2 -- seconds
 local PROXIMITY_RANGE = 30 -- studs — players within this range count as "together"
 
--- Track active bloom together zones
-local activeZones: { [string]: { affinities: { string }, multiplier: number } } = {}
+-- Current bloom multiplier per player (userId -> multiplier). BloomService reads this
+-- when applying bloom, so the cooperation bonus actually affects gameplay instead of
+-- only showing a toast.
+local playerMultipliers: { [number]: number } = {}
 
 function BloomTogetherService.Init()
 	AffinityService = require(ServerScriptService.Server.Services.AffinityService)
+end
+
+-- The active cooperation multiplier for a player (1 when not in a multi-affinity zone).
+function BloomTogetherService.GetMultiplier(player: Player): number
+	return playerMultipliers[player.UserId] or 1
+end
+
+local function recomputeMultipliers(): { [number]: number }
+	-- Snapshot living players with an assigned affinity and a spawned character.
+	local active: { { player: Player, position: Vector3, affinity: string } } = {}
+	for _, plr in Players:GetPlayers() do
+		local character = plr.Character
+		local rootPart = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if rootPart then
+			local aff = AffinityService.GetAffinity(plr)
+			if aff ~= "" then
+				table.insert(active, { player = plr, position = rootPart.Position, affinity = aff })
+			end
+		end
+	end
+
+	-- For each player, the multiplier is set by the most diverse nearby cluster they belong to.
+	local result: { [number]: number } = {}
+	for i, p1 in active do
+		local nearbyAffinities: { [string]: boolean } = { [p1.affinity] = true }
+		local nearbyPlayers: { Player } = { p1.player }
+
+		for j, p2 in active do
+			if i ~= j and (p1.position - p2.position).Magnitude < PROXIMITY_RANGE then
+				nearbyAffinities[p2.affinity] = true
+				table.insert(nearbyPlayers, p2.player)
+			end
+		end
+
+		local uniqueCount = 0
+		for _ in nearbyAffinities do
+			uniqueCount += 1
+		end
+
+		if uniqueCount >= 2 then
+			local multiplier = BloomMath.getBloomMultiplier(uniqueCount)
+			for _, plr in nearbyPlayers do
+				local uid = plr.UserId
+				if (result[uid] or 0) < multiplier then
+					result[uid] = multiplier
+				end
+			end
+		end
+	end
+	return result
 end
 
 function BloomTogetherService.Start()
@@ -32,64 +84,15 @@ function BloomTogetherService.Start()
 		while true do
 			task.wait(CHECK_INTERVAL)
 
-			-- Group players by proximity
-			local playerPositions: { { player: Player, position: Vector3, affinity: string } } = {}
+			local previous = playerMultipliers
+			playerMultipliers = recomputeMultipliers()
 
+			-- Notify only on change, so players are not spammed with the same toast every cycle.
 			for _, plr in Players:GetPlayers() do
-				local character = plr.Character
-				local rootPart = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
-				if rootPart then
-					local aff = AffinityService.GetAffinity(plr)
-					if aff ~= "" then
-						table.insert(playerPositions, {
-							player = plr,
-							position = rootPart.Position,
-							affinity = aff,
-						})
-					end
-				end
-			end
-
-			-- For each player, find nearby players with different affinities
-			local processedPairs: { [string]: boolean } = {}
-
-			for i, p1 in playerPositions do
-				local nearbyAffinities: { [string]: boolean } = { [p1.affinity] = true }
-				local nearbyPlayers: { Player } = { p1.player }
-
-				for j, p2 in playerPositions do
-					if i ~= j then
-						local dist = (p1.position - p2.position).Magnitude
-						if dist < PROXIMITY_RANGE then
-							nearbyAffinities[p2.affinity] = true
-							table.insert(nearbyPlayers, p2.player)
-						end
-					end
-				end
-
-				-- Count unique affinities
-				local uniqueCount = 0
-				local affinityList = {}
-				for aff in nearbyAffinities do
-					uniqueCount += 1
-					table.insert(affinityList, aff)
-				end
-
-				if uniqueCount >= 2 then
-					local multiplier = BloomMath.getBloomMultiplier(uniqueCount)
-
-					-- Notify nearby players (deduplicate)
-					for _, plr in nearbyPlayers do
-						local key = tostring(plr.UserId)
-						if not processedPairs[key] then
-							processedPairs[key] = true
-							events.BloomTogetherTriggered:FireClient(plr, {
-								affinities = affinityList,
-								multiplier = multiplier,
-								playerCount = #nearbyPlayers,
-							})
-						end
-					end
+				local uid = plr.UserId
+				local current = playerMultipliers[uid] or 1
+				if current ~= (previous[uid] or 1) and current > 1 then
+					events.BloomTogetherTriggered:FireClient(plr, { multiplier = current })
 				end
 			end
 		end

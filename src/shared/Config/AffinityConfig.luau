@@ -45,13 +45,7 @@ AffinityConfig.Affinities = {
 -- Order for round-robin assignment
 AffinityConfig.AssignmentOrder = { "Flora", "Crystal", "Aqua", "Luminance" }
 
--- Bloom Together multipliers based on unique affinity count
-AffinityConfig.BloomTogetherMultipliers = {
-	[1] = 1.0,
-	[2] = 1.5,
-	[3] = 2.0,
-	[4] = 2.5,
-}
+-- Note: Bloom Together multipliers live in BloomMath.getBloomMultiplier (single source).
 
 function AffinityConfig.GetAffinity(id: string)
 	return AffinityConfig.Affinities[id]

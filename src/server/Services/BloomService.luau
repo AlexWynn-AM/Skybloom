@@ -15,6 +15,7 @@ local PlayerDataService: any = nil
 local WorldStateService: any = nil
 local AffinityService: any = nil
 local IslandUnlockService: any = nil
+local BloomTogetherService: any = nil
 local AffinityConfig: any = nil
 
 -- Cooldown tracking per player (not per bloom point — server picks the next point)
@@ -29,6 +30,7 @@ function BloomService.Init()
 	WorldStateService = require(Services.WorldStateService)
 	AffinityService = require(Services.AffinityService)
 	IslandUnlockService = require(Services.IslandUnlockService)
+	BloomTogetherService = require(Services.BloomTogetherService)
 	AffinityConfig = require(ReplicatedStorage.Shared.Config.AffinityConfig)
 end
 
@@ -131,8 +133,10 @@ function BloomService.HandlePlant(player: Player, _requestedBloomPointId: string
 	data.totalEssencePlanted += cost
 
 	-- 9. Apply bloom to world state — the returned value is the single source of truth.
-	local success, clampedBloom =
-		WorldStateService.AddBloom(islandId, bloomPointId, affinity, BloomPointConfig.BASE_PLANT_AMOUNT)
+	-- Cooperating with other affinities nearby (Bloom Together) scales the bloom gained.
+	local multiplier = BloomTogetherService.GetMultiplier(player)
+	local bloomAmount = math.round(BloomPointConfig.BASE_PLANT_AMOUNT * multiplier)
+	local success, clampedBloom = WorldStateService.AddBloom(islandId, bloomPointId, affinity, bloomAmount)
 
 	if not success then
 		data.essence += cost
@@ -229,7 +233,7 @@ function BloomService.HandlePlant(player: Player, _requestedBloomPointId: string
 	end
 
 	-- 11. Track contribution
-	data.bloomContributions[islandId] = (data.bloomContributions[islandId] or 0) + BloomPointConfig.BASE_PLANT_AMOUNT
+	data.bloomContributions[islandId] = (data.bloomContributions[islandId] or 0) + bloomAmount
 
 	-- 12. Set cooldown
 	plantCooldowns[player.UserId] = now
