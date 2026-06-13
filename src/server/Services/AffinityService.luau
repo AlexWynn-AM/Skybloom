@@ -5,26 +5,38 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
+local CollectionService = game:GetService("CollectionService")
 
 local AffinityService = {}
 
 local AffinityConfig = require(ReplicatedStorage.Shared.Config.AffinityConfig)
 local PlayerDataService: any = nil -- Lazy require to avoid circular deps
 
--- Track active affinity counts for balancing
-local affinityCounts: { [string]: number } = {
-	Flora = 0,
-	Crystal = 0,
-	Aqua = 0,
-	Luminance = 0,
-}
+-- Recompute affinity population from the live player set on demand.
+-- Deriving counts (rather than maintaining them incrementally) is immune to the
+-- double-count / missed-decrement drift that repeated client requests or
+-- PlayerRemoving ordering would otherwise cause.
+local function getAffinityCounts(): { [string]: number }
+	local counts: { [string]: number } = {}
+	for _, affinity in AffinityConfig.AssignmentOrder do
+		counts[affinity] = 0
+	end
+	for _, player in Players:GetPlayers() do
+		local data = PlayerDataService.GetData(player)
+		if data and data.affinity ~= "" and counts[data.affinity] ~= nil then
+			counts[data.affinity] += 1
+		end
+	end
+	return counts
+end
 
 local function getLeastPopulated(): string
+	local counts = getAffinityCounts()
 	local minCount = math.huge
 	local candidates = {}
 
 	for _, affinity in AffinityConfig.AssignmentOrder do
-		local count = affinityCounts[affinity] or 0
+		local count = counts[affinity] or 0
 		if count < minCount then
 			minCount = count
 			candidates = { affinity }
@@ -53,15 +65,8 @@ function AffinityService.Start()
 	events.CycleAffinity.OnServerEvent:Connect(function(player: Player)
 		AffinityService.CycleIfEligible(player)
 	end)
-
-	-- Track active players for balancing
-	Players.PlayerRemoving:Connect(function(player: Player)
-		local data = PlayerDataService.GetData(player)
-		if data and data.affinity ~= "" then
-			local aff = data.affinity
-			affinityCounts[aff] = math.max(0, (affinityCounts[aff] or 0) - 1)
-		end
-	end)
+	-- Note: balancing counts are derived from the live player set in getAffinityCounts(),
+	-- so no PlayerRemoving bookkeeping is required.
 end
 
 function AffinityService.AssignIfNeeded(player: Player)
@@ -70,16 +75,14 @@ function AffinityService.AssignIfNeeded(player: Player)
 		return
 	end
 
-	-- Already assigned
+	-- Already assigned — nothing to do (counts are derived, not maintained)
 	if data.affinity ~= "" then
-		affinityCounts[data.affinity] = (affinityCounts[data.affinity] or 0) + 1
 		return
 	end
 
 	-- Assign least populated affinity
 	local chosen = getLeastPopulated()
 	data.affinity = chosen
-	affinityCounts[chosen] = (affinityCounts[chosen] or 0) + 1
 
 	-- Set first join timestamp
 	if data.firstJoinTimestamp == 0 then
@@ -148,13 +151,8 @@ function AffinityService.CycleIfEligible(player: Player)
 		return
 	end
 
-	-- Decrement old affinity count
-	local oldAffinity = data.affinity
-	if oldAffinity ~= "" then
-		affinityCounts[oldAffinity] = math.max(0, (affinityCounts[oldAffinity] or 0) - 1)
-	end
-
 	-- Cycle to next affinity
+	local oldAffinity = data.affinity
 	local order = AffinityConfig.AssignmentOrder
 	local currentIdx = 1
 	for i, aff in order do
@@ -167,7 +165,6 @@ function AffinityService.CycleIfEligible(player: Player)
 	local newAffinity = order[nextIdx]
 
 	data.affinity = newAffinity
-	affinityCounts[newAffinity] = (affinityCounts[newAffinity] or 0) + 1
 
 	-- Notify client
 	local events = ReplicatedStorage.Remotes.Events

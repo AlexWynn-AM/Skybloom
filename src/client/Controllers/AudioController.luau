@@ -8,7 +8,9 @@ local Players = game:GetService("Players")
 
 local AudioController = {}
 
--- Sound groups
+-- Sound groups. The category groups nest under a single master group so that
+-- master volume scales everything (SoundService itself has no Volume property).
+local masterGroup: SoundGroup = nil :: any
 local musicGroup: SoundGroup = nil :: any
 local sfxGroup: SoundGroup = nil :: any
 local ambientGroup: SoundGroup = nil :: any
@@ -23,11 +25,11 @@ local volumes = {
 	ambient = 0.6,
 }
 
-local function createSoundGroup(name: string, volume: number): SoundGroup
+local function createSoundGroup(name: string, volume: number, parent: Instance): SoundGroup
 	local group = Instance.new("SoundGroup")
 	group.Name = name
 	group.Volume = volume
-	group.Parent = SoundService
+	group.Parent = parent
 	return group
 end
 
@@ -45,9 +47,10 @@ local function createSound(soundId: string, group: SoundGroup, properties: { [st
 end
 
 function AudioController.Init(_player: Player)
-	musicGroup = createSoundGroup("Music", volumes.music)
-	sfxGroup = createSoundGroup("SFX", volumes.sfx)
-	ambientGroup = createSoundGroup("Ambient", volumes.ambient)
+	masterGroup = createSoundGroup("Master", volumes.master, SoundService)
+	musicGroup = createSoundGroup("Music", volumes.music, masterGroup)
+	sfxGroup = createSoundGroup("SFX", volumes.sfx, masterGroup)
+	ambientGroup = createSoundGroup("Ambient", volumes.ambient, masterGroup)
 end
 
 function AudioController.Start()
@@ -103,7 +106,11 @@ function AudioController.PlaySFX(soundId: string, properties: { [string]: any }?
 end
 
 -- Play a 3D positional sound effect
-function AudioController.PlaySFX3D(soundId: string, parent: BasePart | Attachment, properties: { [string]: any }?): Sound
+function AudioController.PlaySFX3D(
+	soundId: string,
+	parent: BasePart | Attachment,
+	properties: { [string]: any }?
+): Sound
 	local sound = Instance.new("Sound")
 	sound.SoundId = soundId
 	sound.SoundGroup = sfxGroup
@@ -145,18 +152,34 @@ function AudioController.SetAmbient(soundId: string, fadeTime: number?)
 end
 
 -- Volume control
+local GROUP_BY_CATEGORY: { [string]: () -> SoundGroup } = {
+	master = function()
+		return masterGroup
+	end,
+	music = function()
+		return musicGroup
+	end,
+	sfx = function()
+		return sfxGroup
+	end,
+	ambient = function()
+		return ambientGroup
+	end,
+}
+
 function AudioController.SetVolume(category: string, volume: number)
+	local resolve = GROUP_BY_CATEGORY[category]
+	if not resolve then
+		warn("[AudioController] SetVolume: unknown category", category)
+		return
+	end
+
 	volume = math.clamp(volume, 0, 1)
 	volumes[category] = volume
 
-	if category == "music" and musicGroup then
-		musicGroup.Volume = volume
-	elseif category == "sfx" and sfxGroup then
-		sfxGroup.Volume = volume
-	elseif category == "ambient" and ambientGroup then
-		ambientGroup.Volume = volume
-	elseif category == "master" then
-		SoundService.Volume = volume -- Roblox 2025+: SoundService has a Volume property
+	local group = resolve()
+	if group then
+		group.Volume = volume
 	end
 end
 

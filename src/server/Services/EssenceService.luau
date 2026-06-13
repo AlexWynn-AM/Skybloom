@@ -49,6 +49,14 @@ function EssenceService.SpawnOrb(spawnMarker: BasePart)
 		return
 	end
 
+	-- The world container is built by WorldBuilder under a pcall; if that failed,
+	-- there is nowhere to parent orbs, so bail rather than throw.
+	local worldFolder = workspace:FindFirstChild("World")
+	if not worldFolder then
+		warn("[EssenceService] workspace.World missing; cannot spawn orb", spawnId)
+		return
+	end
+
 	-- Create the visible orb
 	local orb = Instance.new("Part")
 	orb.Name = spawnId
@@ -73,7 +81,7 @@ function EssenceService.SpawnOrb(spawnMarker: BasePart)
 	light.Parent = orb
 
 	CollectionService:AddTag(orb, COLLECTION_TAG)
-	orb.Parent = workspace.World
+	orb.Parent = worldFolder
 
 	activeOrbs[spawnId] = orb
 

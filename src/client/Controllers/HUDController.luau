@@ -97,6 +97,7 @@ local function createHUD()
 end
 
 local MAX_NOTIFICATIONS = 3
+local notificationCounter = 0
 
 local function showNotification(text: string, color: Color3?, duration: number?)
 	if not notificationFrame then
@@ -106,22 +107,29 @@ local function showNotification(text: string, color: Color3?, duration: number?)
 	local dur = duration or 3
 	local col = color or THEME.Accent
 
-	-- Remove oldest notifications if at cap
-	local children = {}
+	-- Remove oldest notifications if at cap. CanvasGroups are sorted by LayoutOrder,
+	-- so the lowest LayoutOrder is the oldest.
+	local toasts = {}
 	for _, child in notificationFrame:GetChildren() do
-		if child:IsA("Frame") then
-			table.insert(children, child)
+		if child:IsA("CanvasGroup") then
+			table.insert(toasts, child)
 		end
 	end
-	while #children >= MAX_NOTIFICATIONS do
-		children[1]:Destroy()
-		table.remove(children, 1)
+	table.sort(toasts, function(a, b)
+		return a.LayoutOrder < b.LayoutOrder
+	end)
+	while #toasts >= MAX_NOTIFICATIONS do
+		toasts[1]:Destroy()
+		table.remove(toasts, 1)
 	end
 
-	local toast = Instance.new("Frame")
+	notificationCounter += 1
+	-- CanvasGroup (not Frame) so GroupTransparency can fade the toast and its children together.
+	local toast = Instance.new("CanvasGroup")
 	toast.Size = UDim2.fromOffset(380, 40)
 	toast.BackgroundColor3 = THEME.Panel
 	toast.BackgroundTransparency = 0.2
+	toast.LayoutOrder = notificationCounter
 	toast.Parent = notificationFrame
 
 	local toastCorner = Instance.new("UICorner")
@@ -143,8 +151,7 @@ local function showNotification(text: string, color: Color3?, duration: number?)
 	toastLabel.Font = Enum.Font.GothamMedium
 	toastLabel.Parent = toast
 
-	-- Animate in
-	toast.Position = UDim2.fromOffset(0, 20)
+	-- Animate in (UIListLayout controls position; only the group fade is animated)
 	toast.GroupTransparency = 1
 	TweenService:Create(toast, TweenInfo.new(0.3, Enum.EasingStyle.Back), {
 		GroupTransparency = 0,
