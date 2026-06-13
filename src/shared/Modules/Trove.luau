@@ -5,9 +5,12 @@
 local Trove = {}
 Trove.__index = Trove
 
-export type Trove = typeof(setmetatable({} :: {
-	_items: { any },
-}, Trove))
+export type Trove = typeof(setmetatable(
+	{} :: {
+		_items: { any },
+	},
+	Trove
+))
 
 function Trove.new(): Trove
 	return setmetatable({

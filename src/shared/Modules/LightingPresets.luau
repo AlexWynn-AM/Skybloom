@@ -200,44 +200,72 @@ function LightingPresets.apply(presetName: string, tweenTime: number?)
 	if preset.AtmosphereDensity then
 		local atmo = getOrCreate("Atmosphere", "Atmosphere", Lighting) :: Atmosphere
 		atmo.Density = preset.AtmosphereDensity
-		if preset.AtmosphereColor then atmo.Color = preset.AtmosphereColor end
-		if preset.AtmosphereDecay then atmo.Decay = preset.AtmosphereDecay end
-		if preset.AtmosphereGlare then atmo.Glare = preset.AtmosphereGlare end
-		if preset.AtmosphereHaze then atmo.Haze = preset.AtmosphereHaze end
-		if preset.AtmosphereOffset then atmo.Offset = preset.AtmosphereOffset end
+		if preset.AtmosphereColor then
+			atmo.Color = preset.AtmosphereColor
+		end
+		if preset.AtmosphereDecay then
+			atmo.Decay = preset.AtmosphereDecay
+		end
+		if preset.AtmosphereGlare then
+			atmo.Glare = preset.AtmosphereGlare
+		end
+		if preset.AtmosphereHaze then
+			atmo.Haze = preset.AtmosphereHaze
+		end
+		if preset.AtmosphereOffset then
+			atmo.Offset = preset.AtmosphereOffset
+		end
 	end
 
 	-- Bloom
 	if preset.BloomIntensity then
 		local bloom = getOrCreate("BloomEffect", "Bloom", Lighting) :: BloomEffect
 		bloom.Intensity = preset.BloomIntensity
-		if preset.BloomSize then bloom.Size = preset.BloomSize end
-		if preset.BloomThreshold then bloom.Threshold = preset.BloomThreshold end
+		if preset.BloomSize then
+			bloom.Size = preset.BloomSize
+		end
+		if preset.BloomThreshold then
+			bloom.Threshold = preset.BloomThreshold
+		end
 	end
 
 	-- ColorCorrection
 	if preset.ColorCorrectionBrightness then
 		local cc = getOrCreate("ColorCorrectionEffect", "ColorCorrection", Lighting) :: ColorCorrectionEffect
 		cc.Brightness = preset.ColorCorrectionBrightness
-		if preset.ColorCorrectionContrast then cc.Contrast = preset.ColorCorrectionContrast end
-		if preset.ColorCorrectionSaturation then cc.Saturation = preset.ColorCorrectionSaturation end
-		if preset.ColorCorrectionTintColor then cc.TintColor = preset.ColorCorrectionTintColor end
+		if preset.ColorCorrectionContrast then
+			cc.Contrast = preset.ColorCorrectionContrast
+		end
+		if preset.ColorCorrectionSaturation then
+			cc.Saturation = preset.ColorCorrectionSaturation
+		end
+		if preset.ColorCorrectionTintColor then
+			cc.TintColor = preset.ColorCorrectionTintColor
+		end
 	end
 
 	-- SunRays
 	if preset.SunRaysIntensity then
 		local sr = getOrCreate("SunRaysEffect", "SunRays", Lighting) :: SunRaysEffect
 		sr.Intensity = preset.SunRaysIntensity
-		if preset.SunRaysSpread then sr.Spread = preset.SunRaysSpread end
+		if preset.SunRaysSpread then
+			sr.Spread = preset.SunRaysSpread
+		end
 	end
 
 	-- DepthOfField
 	if preset.DepthOfFieldFocusDistance then
 		local dof = getOrCreate("DepthOfFieldEffect", "DepthOfField", Lighting) :: DepthOfFieldEffect
 		dof.FocusDistance = preset.DepthOfFieldFocusDistance
-		if preset.DepthOfFieldFarIntensity then dof.FarIntensity = preset.DepthOfFieldFarIntensity end
-		if preset.DepthOfFieldInFocusRadius then dof.InFocusRadius = preset.DepthOfFieldInFocusRadius end
-		if preset.DepthOfFieldNearIntensity then dof.NearIntensity = preset.DepthOfFieldNearIntensity end
+		if preset.DepthOfFieldFarIntensity then
+			dof.FarIntensity = preset.DepthOfFieldFarIntensity
+		end
+		if preset.DepthOfFieldInFocusRadius then
+			dof.InFocusRadius = preset.DepthOfFieldInFocusRadius
+		end
+		if preset.DepthOfFieldNearIntensity then
+			dof.NearIntensity = preset.DepthOfFieldNearIntensity
+		end
 	end
 end
 
