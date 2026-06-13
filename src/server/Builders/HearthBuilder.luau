@@ -2,24 +2,12 @@
 -- HearthBuilder: Builds The Hearth hub island with tutorial landmarks
 -- The Hearth is always partially bloomed (30% baseline) and serves as the starting area
 
+local ServerScriptService = game:GetService("ServerScriptService")
+
 local HearthBuilder = {}
 
-local BARREN_GRAY = Color3.fromRGB(120, 115, 110)
-
-local function makePart(parent: Instance, name: string, size: Vector3, cframe: CFrame, color: Color3, material: Enum.Material?): BasePart
-	local part = Instance.new("Part")
-	part.Name = name
-	part.Size = size
-	part.CFrame = cframe
-	part.Anchored = true
-	part.Material = material or Enum.Material.SmoothPlastic
-	part.TopSurface = Enum.SurfaceType.Smooth
-	part.BottomSurface = Enum.SurfaceType.Smooth
-	part:SetAttribute("BiomeColor", color)
-	part.Color = BARREN_GRAY
-	part.Parent = parent
-	return part
-end
+local BuildUtil = require(ServerScriptService.Server.Builders.BuildUtil)
+local makePart = BuildUtil.makePart
 
 function HearthBuilder.Enhance(islandModel: Model, islandConfig: any)
 	local pos = islandConfig.position
@@ -28,7 +16,9 @@ function HearthBuilder.Enhance(islandModel: Model, islandConfig: any)
 	folder.Parent = islandModel
 
 	-- Central garden pedestal (raised platform in the center)
-	local pedestal = makePart(folder, "GardenPedestal",
+	local pedestal = makePart(
+		folder,
+		"GardenPedestal",
 		Vector3.new(16, 2, 16),
 		CFrame.new(pos.X, pos.Y + islandConfig.thickness / 2 + 1, pos.Z),
 		Color3.fromRGB(200, 180, 140),
@@ -36,21 +26,27 @@ function HearthBuilder.Enhance(islandModel: Model, islandConfig: any)
 	)
 
 	-- Garden archway (entrance marker)
-	local archL = makePart(folder, "ArchLeft",
+	local archL = makePart(
+		folder,
+		"ArchLeft",
 		Vector3.new(2, 12, 2),
 		CFrame.new(pos.X - 8, pos.Y + islandConfig.thickness / 2 + 6, pos.Z + 20),
 		Color3.fromRGB(180, 160, 120),
 		Enum.Material.Marble
 	)
 
-	local archR = makePart(folder, "ArchRight",
+	local archR = makePart(
+		folder,
+		"ArchRight",
 		Vector3.new(2, 12, 2),
 		CFrame.new(pos.X + 8, pos.Y + islandConfig.thickness / 2 + 6, pos.Z + 20),
 		Color3.fromRGB(180, 160, 120),
 		Enum.Material.Marble
 	)
 
-	local archTop = makePart(folder, "ArchTop",
+	local archTop = makePart(
+		folder,
+		"ArchTop",
 		Vector3.new(20, 2, 3),
 		CFrame.new(pos.X, pos.Y + islandConfig.thickness / 2 + 13, pos.Z + 20),
 		Color3.fromRGB(200, 180, 140),
@@ -91,7 +87,9 @@ function HearthBuilder.Enhance(islandModel: Model, islandConfig: any)
 
 	for _, lookout in directions do
 		local lookoutPos = pos + lookout.offset + Vector3.new(0, islandConfig.thickness / 2, 0)
-		local platform = makePart(folder, lookout.name,
+		local platform = makePart(
+			folder,
+			lookout.name,
 			Vector3.new(8, 1, 8),
 			CFrame.new(lookoutPos),
 			Color3.fromRGB(180, 170, 150),
@@ -101,7 +99,9 @@ function HearthBuilder.Enhance(islandModel: Model, islandConfig: any)
 		-- Railing posts
 		for _, dx in { -3.5, 3.5 } do
 			for _, dz in { -3.5, 3.5 } do
-				makePart(folder, lookout.name .. "Post",
+				makePart(
+					folder,
+					lookout.name .. "Post",
 					Vector3.new(0.5, 3, 0.5),
 					CFrame.new(lookoutPos.X + dx, lookoutPos.Y + 1.5, lookoutPos.Z + dz),
 					Color3.fromRGB(160, 150, 130)

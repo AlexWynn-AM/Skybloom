@@ -13,15 +13,18 @@ local BloomPointConfig = require(ReplicatedStorage.Shared.Config.BloomPointConfi
 local BLOOM_POINT_TAG = "BloomPoint"
 local AFFINITIES = AffinityConfig.AssignmentOrder
 
-function BloomPointPlacer.Place(islandModel: Model, config: {
-	id: string,
-	biome: string,
-	position: Vector3,
-	radius: number,
-	thickness: number,
-	bloomPointCount: number,
-	shapeSeed: number,
-}): { BasePart }
+function BloomPointPlacer.Place(
+	islandModel: Model,
+	config: {
+		id: string,
+		biome: string,
+		position: Vector3,
+		radius: number,
+		thickness: number,
+		bloomPointCount: number,
+		shapeSeed: number,
+	}
+): { BasePart }
 	local bloomPoints = {}
 	local rng = Random.new(config.shapeSeed + 5000) -- Offset seed from island geometry
 	local pos = config.position
