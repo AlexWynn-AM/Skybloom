@@ -16,56 +16,31 @@ local currentBiome = ""
 local CHECK_INTERVAL = 1 -- seconds between biome checks
 local TRANSITION_TIME = 2 -- seconds for lighting crossfade
 
--- Biome lighting presets
-local BIOME_LIGHTING: { [string]: {
-	Ambient: Color3,
-	OutdoorAmbient: Color3,
-	Brightness: number,
-	ClockTime: number,
-	FogColor: Color3,
-	FogEnd: number,
-} } = {
-	hearth = {
-		Ambient = Color3.fromRGB(120, 110, 100),
-		OutdoorAmbient = Color3.fromRGB(160, 150, 140),
-		Brightness = 2,
-		ClockTime = 14,
-		FogColor = Color3.fromRGB(200, 190, 175),
-		FogEnd = 1500,
-	},
-	verdant_rise = {
-		Ambient = Color3.fromRGB(100, 130, 90),
-		OutdoorAmbient = Color3.fromRGB(140, 170, 120),
-		Brightness = 2.2,
-		ClockTime = 11,
-		FogColor = Color3.fromRGB(180, 200, 170),
-		FogEnd = 1200,
-	},
-	crystal_depths = {
-		Ambient = Color3.fromRGB(60, 50, 80),
-		OutdoorAmbient = Color3.fromRGB(80, 70, 110),
-		Brightness = 1,
-		ClockTime = 22,
-		FogColor = Color3.fromRGB(40, 35, 60),
-		FogEnd = 800,
-	},
-	coral_shallows = {
-		Ambient = Color3.fromRGB(80, 120, 130),
-		OutdoorAmbient = Color3.fromRGB(110, 150, 160),
-		Brightness = 1.8,
-		ClockTime = 16,
-		FogColor = Color3.fromRGB(140, 180, 190),
-		FogEnd = 1000,
-	},
-	starlight_canopy = {
-		Ambient = Color3.fromRGB(50, 45, 80),
-		OutdoorAmbient = Color3.fromRGB(70, 65, 110),
-		Brightness = 1.2,
-		ClockTime = 21,
-		FogColor = Color3.fromRGB(60, 55, 90),
-		FogEnd = 2000,
-	},
+-- Precomputed biome -> island positions, built once in Start (islands never move).
+local biomePositions: { [string]: { Vector3 } } = {}
+
+-- Brightness / ClockTime are NOT present in BiomeConfig.Biomes (which only carries
+-- ambientColor, fogEnd, baseAltitude) nor in the shared LightingPresets (those presets
+-- are mood-based: horror/underwater/etc., not per-biome). We therefore keep a minimal
+-- local override for ONLY these two missing fields; all color/fog data is read from the
+-- shared BiomeConfig below so it stays the single source of truth.
+local BIOME_TONE: { [string]: { Brightness: number, ClockTime: number } } = {
+	hearth = { Brightness = 2, ClockTime = 14 },
+	verdant_rise = { Brightness = 2.2, ClockTime = 11 },
+	crystal_depths = { Brightness = 1, ClockTime = 22 },
+	coral_shallows = { Brightness = 1.8, ClockTime = 16 },
+	starlight_canopy = { Brightness = 1.2, ClockTime = 21 },
 }
+
+-- Scale a color toward a target luminance fraction (used to derive OutdoorAmbient/FogColor
+-- variants from the single ambientColor the shared config exposes).
+local function scaleColor(color: Color3, factor: number): Color3
+	return Color3.new(
+		math.clamp(color.R * factor, 0, 1),
+		math.clamp(color.G * factor, 0, 1),
+		math.clamp(color.B * factor, 0, 1)
+	)
+end
 
 -- Determine which biome the player is in based on proximity to biome center
 local function detectBiome(): string
@@ -82,11 +57,10 @@ local function detectBiome(): string
 	local closestBiome = "hearth"
 	local closestDist = math.huge
 
-	-- Check distance to each biome's island cluster
-	for _, biomeId in BiomeConfig.BiomeOrder do
-		local islands = BiomeConfig.GetIslandsByBiome(biomeId)
-		for _, island in islands do
-			local dist = (playerPos - island.position).Magnitude
+	-- Check distance to each biome's island cluster (precomputed in Start)
+	for biomeId, positions in biomePositions do
+		for _, pos in positions do
+			local dist = (playerPos - pos).Magnitude
 			if dist < closestDist then
 				closestDist = dist
 				closestBiome = biomeId
@@ -98,27 +72,34 @@ local function detectBiome(): string
 end
 
 local function applyLighting(biome: string)
-	local preset = BIOME_LIGHTING[biome]
-	if not preset then
+	local biomeData = BiomeConfig.GetBiome(biome)
+	local tone = BIOME_TONE[biome]
+	if not biomeData or not tone then
 		return
 	end
+
+	-- Derive the lighting properties from the shared per-biome config. ambientColor is the
+	-- biome's hero tint; OutdoorAmbient is a brighter variant and FogColor a softer one.
+	local ambient = scaleColor(biomeData.ambientColor, 0.55)
+	local outdoorAmbient = scaleColor(biomeData.ambientColor, 0.7)
+	local fogColor = scaleColor(biomeData.ambientColor, 0.85)
 
 	local tweenInfo = TweenInfo.new(TRANSITION_TIME, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut)
 
 	TweenService:Create(Lighting, tweenInfo, {
-		Ambient = preset.Ambient,
-		OutdoorAmbient = preset.OutdoorAmbient,
-		Brightness = preset.Brightness,
-		ClockTime = preset.ClockTime,
-		FogColor = preset.FogColor,
-		FogEnd = preset.FogEnd,
+		Ambient = ambient,
+		OutdoorAmbient = outdoorAmbient,
+		Brightness = tone.Brightness,
+		ClockTime = tone.ClockTime,
+		FogColor = fogColor,
+		FogEnd = biomeData.fogEnd,
 	}):Play()
 
 	-- Update atmosphere if it exists
 	local atmosphere = Lighting:FindFirstChildOfClass("Atmosphere")
 	if atmosphere then
 		TweenService:Create(atmosphere, tweenInfo, {
-			Color = preset.FogColor,
+			Color = fogColor,
 		}):Play()
 	end
 end
@@ -128,6 +109,15 @@ function BiomeLightingController.Init(plr: Player)
 end
 
 function BiomeLightingController.Start()
+	-- Precompute biome -> island positions once (islands are static).
+	for _, biomeId in BiomeConfig.BiomeOrder do
+		local positions: { Vector3 } = {}
+		for _, island in BiomeConfig.GetIslandsByBiome(biomeId) do
+			table.insert(positions, island.position)
+		end
+		biomePositions[biomeId] = positions
+	end
+
 	-- Set initial atmosphere
 	local atmosphere = Lighting:FindFirstChildOfClass("Atmosphere")
 	if not atmosphere then

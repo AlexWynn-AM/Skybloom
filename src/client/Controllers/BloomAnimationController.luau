@@ -79,10 +79,15 @@ local function createBloomBurst(position: Vector3, affinity: string)
 	end)
 end
 
--- Camera shake effect
+-- Camera shake effect.
+-- Self-restoring: applies the shake via Humanoid.CameraOffset so it never fights the
+-- camera script (which owns camera.CFrame). The offset always lerps back to zero on
+-- completion, so there is no cumulative drift.
 local function cameraShake(intensity: number, duration: number)
-	local camera = workspace.CurrentCamera
-	if not camera then
+	local Players = game:GetService("Players")
+	local character = Players.LocalPlayer and Players.LocalPlayer.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not humanoid then
 		return
 	end
 
@@ -91,6 +96,7 @@ local function cameraShake(intensity: number, duration: number)
 	connection = game:GetService("RunService").RenderStepped:Connect(function()
 		local elapsed = tick() - startTime
 		if elapsed > duration then
+			humanoid.CameraOffset = Vector3.zero
 			connection:Disconnect()
 			return
 		end
@@ -98,7 +104,7 @@ local function cameraShake(intensity: number, duration: number)
 		local decay = 1 - (elapsed / duration)
 		local shakeX = (math.random() - 0.5) * intensity * decay
 		local shakeY = (math.random() - 0.5) * intensity * decay
-		camera.CFrame = camera.CFrame * CFrame.new(shakeX, shakeY, 0)
+		humanoid.CameraOffset = Vector3.new(shakeX, shakeY, 0)
 	end)
 end
 
