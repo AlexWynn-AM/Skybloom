@@ -9,7 +9,7 @@ local CollectionService = game:GetService("CollectionService")
 local BloomService = {}
 
 local BloomPointConfig = require(ReplicatedStorage.Shared.Config.BloomPointConfig)
-local BloomMath = require(ReplicatedStorage.Shared.Modules.BloomMath)
+local BloomPointVisual = require(ReplicatedStorage.Shared.Modules.BloomPointVisual)
 
 local PlayerDataService: any = nil
 local WorldStateService: any = nil
@@ -148,89 +148,9 @@ function BloomService.HandlePlant(player: Player, _requestedBloomPointId: string
 	bloomPoint:SetAttribute("CurrentBloom", clampedBloom)
 
 	local bloomPercent = clampedBloom / BloomPointConfig.DEFAULT_MAX_BLOOM
-	local affinityData = AffinityConfig.GetAffinity(affinity)
-	local bloomColor = if affinityData then affinityData.color else Color3.fromRGB(200, 200, 200)
+	local bloomColor = AffinityConfig.GetColor(affinity)
 
-	-- Store base Y on first plant
-	local baseY = bloomPoint:GetAttribute("BaseY") :: number?
-	if not baseY then
-		baseY = bloomPoint.Position.Y
-		bloomPoint:SetAttribute("BaseY", baseY)
-	end
-
-	-- Stage 1 (0-25%): small glowing mound
-	-- Stage 2 (25-50%): medium structure with a sprout
-	-- Stage 3 (50-75%): tall structure with secondary growths
-	-- Stage 4 (75-100%): full bloom with crown piece
-	local stage = math.clamp(math.ceil(bloomPercent * 4), 1, 4)
-	local prevStage = bloomPoint:GetAttribute("BloomStage") :: number? or 0
-	bloomPoint:SetAttribute("BloomStage", stage)
-
-	-- Update the base marker
-	bloomPoint.Color = bloomColor
-	bloomPoint.Material = Enum.Material.Neon
-	bloomPoint.Transparency = 0.3 - (bloomPercent * 0.3) -- 0.3 -> 0 (fully opaque)
-	local baseWidth = 3 + bloomPercent * 4
-	local baseHeight = 1 + bloomPercent * 3
-	bloomPoint.Size = Vector3.new(baseWidth, baseHeight, baseWidth)
-	bloomPoint.Position = Vector3.new(bloomPoint.Position.X, baseY + baseHeight / 2, bloomPoint.Position.Z)
-
-	-- Add growth parts at stage transitions
-	if stage > prevStage then
-		local bpPos = Vector3.new(bloomPoint.Position.X, baseY, bloomPoint.Position.Z)
-
-		if stage >= 2 and not bloomPoint:FindFirstChild("Sprout") then
-			local sprout = Instance.new("Part")
-			sprout.Name = "Sprout"
-			sprout.Shape = Enum.PartType.Cylinder
-			sprout.Size = Vector3.new(8, 2, 2)
-			sprout.CFrame = CFrame.new(bpPos + Vector3.new(0, 5, 0)) * CFrame.Angles(0, 0, math.rad(90))
-			sprout.Anchored = true
-			sprout.CanCollide = false
-			sprout.Material = Enum.Material.Neon
-			sprout.Color = bloomColor
-			sprout.Transparency = 0.2
-			sprout.Parent = bloomPoint
-		end
-
-		if stage >= 3 and not bloomPoint:FindFirstChild("Branch1") then
-			for i = 1, 3 do
-				local branch = Instance.new("Part")
-				branch.Name = "Branch" .. i
-				local angle = (i / 3) * math.pi * 2
-				local offX = math.cos(angle) * 3
-				local offZ = math.sin(angle) * 3
-				branch.Size = Vector3.new(1.5, 6, 1.5)
-				branch.Position = bpPos + Vector3.new(offX, 4, offZ)
-				branch.Anchored = true
-				branch.CanCollide = false
-				branch.Material = Enum.Material.Neon
-				branch.Color = bloomColor
-				branch.Transparency = 0.3
-				branch.Parent = bloomPoint
-			end
-		end
-
-		if stage >= 4 and not bloomPoint:FindFirstChild("Crown") then
-			local crown = Instance.new("Part")
-			crown.Name = "Crown"
-			crown.Shape = Enum.PartType.Ball
-			crown.Size = Vector3.new(8, 8, 8)
-			crown.Position = bpPos + Vector3.new(0, 10, 0)
-			crown.Anchored = true
-			crown.CanCollide = false
-			crown.Material = Enum.Material.Neon
-			crown.Color = bloomColor
-			crown.Transparency = 0.3
-			crown.Parent = bloomPoint
-
-			local light = Instance.new("PointLight")
-			light.Color = bloomColor
-			light.Brightness = 2
-			light.Range = 30
-			light.Parent = crown
-		end
-	end
+	BloomPointVisual.render(bloomPoint, bloomPercent, bloomColor)
 
 	-- 11. Track contribution
 	data.bloomContributions[islandId] = (data.bloomContributions[islandId] or 0) + bloomAmount

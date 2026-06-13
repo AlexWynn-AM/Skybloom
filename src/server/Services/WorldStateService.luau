@@ -11,7 +11,9 @@ local WorldStateService = {}
 local BiomeConfig = require(ReplicatedStorage.Shared.Config.BiomeConfig)
 local BloomPointConfig = require(ReplicatedStorage.Shared.Config.BloomPointConfig)
 local IslandUnlockConfig = require(ReplicatedStorage.Shared.Config.IslandUnlockConfig)
+local AffinityConfig = require(ReplicatedStorage.Shared.Config.AffinityConfig)
 local BloomMath = require(ReplicatedStorage.Shared.Modules.BloomMath)
+local BloomPointVisual = require(ReplicatedStorage.Shared.Modules.BloomPointVisual)
 
 local STORE_NAME = "Skybloom_WorldState_v1"
 local STORE_KEY = "WorldState"
@@ -244,6 +246,13 @@ function WorldStateService.ApplyToWorld()
 			local bp = worldState.islands[islandId].bloomPoints[bpId]
 			if bp then
 				marker:SetAttribute("CurrentBloom", bp.currentBloom)
+				-- Restore the marker's bloomed appearance from persisted state so a freshly
+				-- started (or cross-server-merged) server doesn't show barren markers until
+				-- someone replants. Barren (0) points keep their builder-placed look.
+				if bp.currentBloom > 0 and marker:IsA("BasePart") then
+					local bloomPercent = bp.currentBloom / BloomPointConfig.DEFAULT_MAX_BLOOM
+					BloomPointVisual.render(marker, bloomPercent, AffinityConfig.GetColor(bp.affinity))
+				end
 			end
 		end
 	end
