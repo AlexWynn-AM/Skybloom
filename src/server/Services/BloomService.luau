@@ -55,8 +55,8 @@ function BloomService.HandlePlant(player: Player, _requestedBloomPointId: string
 		return
 	end
 
-	-- 3. Check global plant cooldown for this player
-	local now = tick()
+	-- 3. Check global plant cooldown for this player (os.clock is monotonic, unlike tick)
+	local now = os.clock()
 	if plantCooldowns[player.UserId] and (now - plantCooldowns[player.UserId]) < BloomPointConfig.PLANT_COOLDOWN then
 		return
 	end
@@ -83,6 +83,12 @@ function BloomService.HandlePlant(player: Player, _requestedBloomPointId: string
 			continue
 		end
 
+		-- Enforce biome progression: locked biomes cannot be bloomed.
+		local biome = marker:GetAttribute("Biome") :: string?
+		if biome and not WorldStateService.IsBiomeUnlocked(biome) then
+			continue
+		end
+
 		local acceptedAffinity = marker:GetAttribute("AcceptedAffinity") :: string
 		if acceptedAffinity ~= "Any" and acceptedAffinity ~= affinity then
 			continue
@@ -101,7 +107,9 @@ function BloomService.HandlePlant(player: Player, _requestedBloomPointId: string
 	end
 
 	-- Sort by distance so cycling is spatial
-	table.sort(candidates, function(a, b) return a.dist < b.dist end)
+	table.sort(candidates, function(a, b)
+		return a.dist < b.dist
+	end)
 
 	-- 6. Pick the next bloom point in the cycle for this island
 	local islandId = (candidates[1].marker :: BasePart):GetAttribute("IslandId") :: string
@@ -111,7 +119,6 @@ function BloomService.HandlePlant(player: Player, _requestedBloomPointId: string
 
 	local bloomPoint = candidates[idx].marker :: BasePart
 	local bloomPointId = bloomPoint:GetAttribute("BloomPointId") :: string
-	local currentBloom = bloomPoint:GetAttribute("CurrentBloom") :: number? or 0
 
 	-- 7. Check player has enough essence
 	local cost = BloomPointConfig.BASE_PLANT_COST
@@ -123,8 +130,9 @@ function BloomService.HandlePlant(player: Player, _requestedBloomPointId: string
 	data.essence -= cost
 	data.totalEssencePlanted += cost
 
-	-- 9. Apply bloom to world state
-	local success = WorldStateService.AddBloom(islandId, bloomPointId, affinity, BloomPointConfig.BASE_PLANT_AMOUNT)
+	-- 9. Apply bloom to world state — the returned value is the single source of truth.
+	local success, clampedBloom =
+		WorldStateService.AddBloom(islandId, bloomPointId, affinity, BloomPointConfig.BASE_PLANT_AMOUNT)
 
 	if not success then
 		data.essence += cost
@@ -132,9 +140,7 @@ function BloomService.HandlePlant(player: Player, _requestedBloomPointId: string
 		return
 	end
 
-	-- 10. Update bloom point attribute and visual
-	local newBloom = (currentBloom + BloomPointConfig.BASE_PLANT_AMOUNT)
-	local clampedBloom = math.min(newBloom, BloomPointConfig.DEFAULT_MAX_BLOOM)
+	-- 10. Mirror the authoritative bloom value onto the marker attribute and visual
 	bloomPoint:SetAttribute("CurrentBloom", clampedBloom)
 
 	local bloomPercent = clampedBloom / BloomPointConfig.DEFAULT_MAX_BLOOM
@@ -244,8 +250,9 @@ function BloomService.HandlePlant(player: Player, _requestedBloomPointId: string
 	-- 15. Check island unlock conditions
 	IslandUnlockService.CheckUnlocks()
 
-	-- 16. Track first-time gardener
-	if data.totalEssencePlanted == cost then
+	-- 16. Track first-time gardener (flag is robust to cost changes across sessions)
+	if not data.hasGardened then
+		data.hasGardened = true
 		WorldStateService.TrackGardener(player.UserId)
 	end
 end

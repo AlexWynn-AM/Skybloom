@@ -10,6 +10,7 @@ local WorldStateService = {}
 
 local BiomeConfig = require(ReplicatedStorage.Shared.Config.BiomeConfig)
 local BloomPointConfig = require(ReplicatedStorage.Shared.Config.BloomPointConfig)
+local IslandUnlockConfig = require(ReplicatedStorage.Shared.Config.IslandUnlockConfig)
 local BloomMath = require(ReplicatedStorage.Shared.Modules.BloomMath)
 
 local STORE_NAME = "Skybloom_WorldState_v1"
@@ -19,17 +20,19 @@ local SAVE_INTERVAL = 60 -- seconds
 -- In-memory world state
 local worldState: {
 	version: number,
-	islands: { [string]: {
-		bloomPoints: { [string]: { currentBloom: number, affinity: string } },
-		totalBloom: number,
-		maxBloom: number,
-	} },
+	islands: {
+		[string]: {
+			bloomPoints: { [string]: { currentBloom: number, affinity: string } },
+			totalBloom: number,
+			maxBloom: number,
+		},
+	},
 	biomesUnlocked: { [string]: boolean },
 	totalBloomEver: number,
 	uniqueGardeners: number,
-} = nil :: any
+} =
+	nil :: any
 
-local pendingDeltas: { { islandId: string, bloomPointId: string, delta: number } } = {}
 local isDirty = false
 local dataStore: DataStore = nil :: any
 
@@ -37,13 +40,9 @@ local function buildDefaultState(): typeof(worldState)
 	local state = {
 		version = 1,
 		islands = {},
-		biomesUnlocked = {
-			hearth = true,
-			verdant_rise = true,
-			crystal_depths = false,
-			coral_shallows = false,
-			starlight_canopy = false,
-		},
+		-- Derived from the unlock chain so there is one source of truth (previously
+		-- this hardcoded verdant_rise = true, contradicting IslandUnlockConfig).
+		biomesUnlocked = IslandUnlockConfig.GetDefaultUnlocks(),
 		totalBloomEver = 0,
 		uniqueGardeners = 0,
 	}
@@ -168,19 +167,65 @@ function WorldStateService.Start()
 	WorldStateService.ApplyToWorld()
 end
 
+-- Merge this server's state into whatever is currently stored. Bloom is monotonic
+-- (AddBloom only ever increases a point toward its max), so the correct cross-server
+-- merge is an element-wise max per bloom point plus a union of biome unlocks. This
+-- replaces a SetAsync that blindly clobbered concurrent servers' progress.
+local function mergeStateInto(stored: typeof(worldState)): typeof(worldState)
+	stored = mergeWithDefaults(stored)
+
+	for islandId, localIsland in worldState.islands do
+		local storedIsland = stored.islands[islandId]
+		if storedIsland then
+			local total = 0
+			for bpId, localBp in localIsland.bloomPoints do
+				local storedBp = storedIsland.bloomPoints[bpId]
+				if storedBp then
+					if localBp.currentBloom > storedBp.currentBloom then
+						storedBp.currentBloom = localBp.currentBloom
+						storedBp.affinity = localBp.affinity
+					end
+					total += storedBp.currentBloom
+				end
+			end
+			storedIsland.totalBloom = total
+		end
+	end
+
+	-- Biome unlocks only ever go from locked -> unlocked, so union them.
+	for biome, unlocked in worldState.biomesUnlocked do
+		if unlocked then
+			stored.biomesUnlocked[biome] = true
+		end
+	end
+
+	stored.totalBloomEver = math.max(stored.totalBloomEver, worldState.totalBloomEver)
+	stored.uniqueGardeners = math.max(stored.uniqueGardeners, worldState.uniqueGardeners)
+	return stored
+end
+
 function WorldStateService.Save()
 	if not dataStore or not worldState then
 		return
 	end
 
-	local success, err = pcall(function()
-		dataStore:SetAsync(STORE_KEY, worldState)
+	local success, result = pcall(function()
+		return dataStore:UpdateAsync(STORE_KEY, function(old)
+			return mergeStateInto(old or buildDefaultState())
+		end)
 	end)
 
 	if success then
 		isDirty = false
+		-- UpdateAsync returns the merged value; adopt it so this server picks up
+		-- progress made by other servers since the last save, then reflect any
+		-- newly-learned bloom onto the local geometry.
+		if result then
+			worldState = result
+			WorldStateService.ApplyToWorld()
+		end
 	else
-		warn("[WorldStateService] Save failed:", err)
+		warn("[WorldStateService] Save failed:", result)
 	end
 end
 
@@ -199,16 +244,24 @@ function WorldStateService.ApplyToWorld()
 	end
 end
 
--- Add bloom to a specific bloom point (called by BloomService)
-function WorldStateService.AddBloom(islandId: string, bloomPointId: string, affinity: string, amount: number): boolean
+-- Add bloom to a specific bloom point (called by BloomService).
+-- Returns whether any bloom was applied and the authoritative new bloom value, so
+-- callers mirror this single source of truth onto geometry rather than maintaining
+-- a parallel value that can drift.
+function WorldStateService.AddBloom(
+	islandId: string,
+	bloomPointId: string,
+	affinity: string,
+	amount: number
+): (boolean, number)
 	local island = worldState.islands[islandId]
 	if not island then
-		return false
+		return false, 0
 	end
 
 	local bp = island.bloomPoints[bloomPointId]
 	if not bp then
-		return false
+		return false, 0
 	end
 
 	local maxBloom = BloomPointConfig.DEFAULT_MAX_BLOOM
@@ -216,7 +269,7 @@ function WorldStateService.AddBloom(islandId: string, bloomPointId: string, affi
 	local actualDelta = newBloom - bp.currentBloom
 
 	if actualDelta <= 0 then
-		return false
+		return false, bp.currentBloom
 	end
 
 	bp.currentBloom = newBloom
@@ -225,7 +278,7 @@ function WorldStateService.AddBloom(islandId: string, bloomPointId: string, affi
 	worldState.totalBloomEver += actualDelta
 	isDirty = true
 
-	return true
+	return true, newBloom
 end
 
 -- Get bloom percentage for a specific biome (0-1)

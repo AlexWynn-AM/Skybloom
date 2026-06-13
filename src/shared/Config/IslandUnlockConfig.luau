@@ -41,4 +41,15 @@ function IslandUnlockConfig.GetCondition(biome: string)
 	return nil
 end
 
+-- Derive the initial unlock map from the conditions, so the unlock chain is the
+-- single source of truth. A biome starts unlocked only if it has no real
+-- prerequisite (threshold <= 0); everything else starts locked.
+function IslandUnlockConfig.GetDefaultUnlocks(): { [string]: boolean }
+	local unlocks: { [string]: boolean } = {}
+	for _, condition in IslandUnlockConfig.Conditions do
+		unlocks[condition.biome] = condition.bloomThreshold <= 0
+	end
+	return unlocks
+end
+
 return IslandUnlockConfig
