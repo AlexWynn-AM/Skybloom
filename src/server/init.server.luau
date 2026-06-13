@@ -25,7 +25,6 @@ local eventNames = {
 	"PlantSeed",
 	"RequestAffinity",
 	"CycleAffinity",
-	"CompleteTutorial",
 	-- Server → Client (state replication)
 	"BloomStateUpdated",
 	"BloomStateBulk",
@@ -35,8 +34,6 @@ local eventNames = {
 	"AffinityAssigned",
 	"IslandUnlocked",
 	"BloomTogetherTriggered",
-	"TutorialStep",
-	"Notification",
 }
 
 for _, name in eventNames do
@@ -59,24 +56,56 @@ end
 
 print("[Skybloom] Remotes created")
 
--- Initialize all services (Init phase — no cross-service calls)
-local Services = ServerScriptService.Server.Services
-local loadedServices = {}
+-- Explicit service order so Init/Start run leaf-first (dependencies before dependents)
+-- rather than relying on arbitrary GetChildren() ordering. Any service module not
+-- listed here is still loaded afterwards, so adding one cannot silently drop it.
+local SERVICE_ORDER = {
+	"PlayerDataService",
+	"WorldStateService",
+	"AffinityService",
+	"EssenceService",
+	"IslandUnlockService",
+	"BloomTogetherService",
+	"BloomService",
+}
 
+local Services = ServerScriptService.Server.Services
+
+local orderedModules: { ModuleScript } = {}
+local seen: { [string]: boolean } = {}
+for _, name in SERVICE_ORDER do
+	local module = Services:FindFirstChild(name)
+	if module and module:IsA("ModuleScript") then
+		table.insert(orderedModules, module)
+		seen[name] = true
+	else
+		warn("[Skybloom] SERVICE_ORDER lists unknown service", name)
+	end
+end
 for _, module in Services:GetChildren() do
-	if module:IsA("ModuleScript") then
-		local ok, result = pcall(require, module)
-		if not ok then
-			warn("[Skybloom] Failed to require service", module.Name, ":", result)
-			continue
-		end
-		local service = result
-		loadedServices[module.Name] = service
-		if service.Init then
-			local initOk, initErr = pcall(service.Init)
-			if not initOk then
-				warn("[Skybloom] Failed to Init service", module.Name, ":", initErr)
-			end
+	if module:IsA("ModuleScript") and not seen[module.Name] then
+		warn("[Skybloom] Service", module.Name, "not in SERVICE_ORDER; loading last")
+		table.insert(orderedModules, module)
+	end
+end
+
+-- Initialize all services (Init phase — no cross-service calls)
+local loadedServices = {}
+local startOrder: { any } = {}
+
+for _, module in orderedModules do
+	local ok, result = pcall(require, module)
+	if not ok then
+		warn("[Skybloom] Failed to require service", module.Name, ":", result)
+		continue
+	end
+	local service = result
+	loadedServices[module.Name] = service
+	table.insert(startOrder, service)
+	if service.Init then
+		local initOk, initErr = pcall(service.Init)
+		if not initOk then
+			warn("[Skybloom] Failed to Init service", module.Name, ":", initErr)
 		end
 	end
 end
@@ -93,8 +122,8 @@ end
 
 print("[Skybloom] World built")
 
--- Start all services (Start phase — cross-service calls OK, world exists)
-for name, service in loadedServices do
+-- Start all services (Start phase — cross-service calls OK, world exists), in order
+for _, service in startOrder do
 	if service.Start then
 		task.spawn(service.Start)
 	end
@@ -131,15 +160,8 @@ functions.GetPlayerStats.OnServerInvoke = function(plr: Player)
 	}
 end
 
--- Send bulk bloom state to players on join
-local Players = game:GetService("Players")
-Players.PlayerAdded:Connect(function(player: Player)
-	-- Brief delay for client to initialize
-	task.wait(2)
-	if WorldStateService and player.Parent then
-		local events = ReplicatedStorage.Remotes.Events
-		events.BloomStateBulk:FireClient(player, WorldStateService.GetSnapshot())
-	end
-end)
+-- Note: clients fetch initial world state themselves via the GetWorldState
+-- RemoteFunction on join, so no fragile timed push is needed here. WorldStateService
+-- broadcasts BloomStateBulk after a cross-server merge to keep everyone in sync.
 
 print("[Skybloom] Server ready")

@@ -219,10 +219,15 @@ function WorldStateService.Save()
 		isDirty = false
 		-- UpdateAsync returns the merged value; adopt it so this server picks up
 		-- progress made by other servers since the last save, then reflect any
-		-- newly-learned bloom onto the local geometry.
+		-- newly-learned bloom onto the local geometry and push it to clients.
 		if result then
 			worldState = result
 			WorldStateService.ApplyToWorld()
+			local events = ReplicatedStorage:FindFirstChild("Remotes")
+			local bulk = events and events.Events:FindFirstChild("BloomStateBulk")
+			if bulk then
+				bulk:FireAllClients(worldState)
+			end
 		end
 	else
 		warn("[WorldStateService] Save failed:", result)
