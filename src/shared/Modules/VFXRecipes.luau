@@ -183,6 +183,115 @@ local RECIPES: { [string]: Recipe } = {
 		SpreadAngle = Vector2.new(30, 30),
 		Texture = "rbxasset://textures/particles/sparkles_main.dds",
 	},
+
+	-- Affinity bloom recipes (referenced by AffinityConfig.Affinities[*].particleRecipe).
+	-- One per affinity, tuned to each aesthetic.
+
+	bloom_flora = {
+		-- Green leafy motes drifting upward.
+		Rate = 18,
+		Lifetime = NumberRange.new(1.5, 3),
+		Speed = NumberRange.new(1, 3),
+		Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0),
+			NumberSequenceKeypoint.new(0.3, 0.5),
+			NumberSequenceKeypoint.new(1, 0),
+		}),
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.2),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+		Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(120, 220, 90)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(40, 140, 60)),
+		}),
+		LightEmission = 0.3,
+		LightInfluence = 0.5,
+		EmissionDirection = Enum.NormalId.Top,
+		SpreadAngle = Vector2.new(35, 35),
+		Rotation = NumberRange.new(0, 360),
+		RotSpeed = NumberRange.new(-40, 40),
+		Drag = 1.5,
+		Texture = "rbxasset://textures/particles/sparkles_main.dds",
+	},
+
+	bloom_crystal = {
+		-- Sharp purple shards glinting outward.
+		Rate = 16,
+		Lifetime = NumberRange.new(0.8, 1.6),
+		Speed = NumberRange.new(2, 5),
+		Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.4),
+			NumberSequenceKeypoint.new(0.6, 0.3),
+			NumberSequenceKeypoint.new(1, 0),
+		}),
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.1),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+		Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(200, 140, 255)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(120, 60, 200)),
+		}),
+		LightEmission = 0.8,
+		LightInfluence = 0,
+		SpreadAngle = Vector2.new(60, 60),
+		Rotation = NumberRange.new(0, 360),
+		RotSpeed = NumberRange.new(-80, 80),
+		Texture = "rbxasset://textures/particles/sparkles_main.dds",
+	},
+
+	bloom_aqua = {
+		-- Blue water droplets rising and falling gently.
+		Rate = 22,
+		Lifetime = NumberRange.new(1, 2),
+		Speed = NumberRange.new(1.5, 3.5),
+		Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0),
+			NumberSequenceKeypoint.new(0.4, 0.35),
+			NumberSequenceKeypoint.new(1, 0),
+		}),
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.3),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+		Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(120, 200, 255)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(30, 120, 200)),
+		}),
+		LightEmission = 0.4,
+		LightInfluence = 0.7,
+		EmissionDirection = Enum.NormalId.Top,
+		SpreadAngle = Vector2.new(30, 30),
+		Acceleration = Vector3.new(0, -6, 0),
+		Texture = "rbxasset://textures/particles/sparkles_main.dds",
+	},
+
+	bloom_luminance = {
+		-- Warm gold light motes glowing softly.
+		Rate = 20,
+		Lifetime = NumberRange.new(1.2, 2.5),
+		Speed = NumberRange.new(1, 2.5),
+		Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0),
+			NumberSequenceKeypoint.new(0.5, 0.45),
+			NumberSequenceKeypoint.new(1, 0),
+		}),
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.1),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+		Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 230, 140)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 170, 40)),
+		}),
+		LightEmission = 1,
+		LightInfluence = 0,
+		EmissionDirection = Enum.NormalId.Top,
+		SpreadAngle = Vector2.new(45, 45),
+		Drag = 1,
+		Texture = "rbxasset://textures/particles/sparkles_main.dds",
+	},
 }
 
 function VFXRecipes.applyRecipe(parent: BasePart | Attachment, recipeName: string): ParticleEmitter?
@@ -194,22 +303,54 @@ function VFXRecipes.applyRecipe(parent: BasePart | Attachment, recipeName: strin
 
 	local emitter = Instance.new("ParticleEmitter")
 
-	if recipe.Rate then emitter.Rate = recipe.Rate end
-	if recipe.Lifetime then emitter.Lifetime = recipe.Lifetime end
-	if recipe.Speed then emitter.Speed = recipe.Speed end
-	if recipe.Size then emitter.Size = recipe.Size end
-	if recipe.Transparency then emitter.Transparency = recipe.Transparency end
-	if recipe.Color then emitter.Color = recipe.Color end
-	if recipe.LightEmission then emitter.LightEmission = recipe.LightEmission end
-	if recipe.LightInfluence then emitter.LightInfluence = recipe.LightInfluence end
-	if recipe.SpreadAngle then emitter.SpreadAngle = recipe.SpreadAngle end
-	if recipe.Acceleration then emitter.Acceleration = recipe.Acceleration end
-	if recipe.Drag then emitter.Drag = recipe.Drag end
-	if recipe.Rotation then emitter.Rotation = recipe.Rotation end
-	if recipe.RotSpeed then emitter.RotSpeed = recipe.RotSpeed end
-	if recipe.EmissionDirection then emitter.EmissionDirection = recipe.EmissionDirection end
-	if recipe.Texture then emitter.Texture = recipe.Texture end
-	if recipe.Shape then emitter.Shape = recipe.Shape end
+	if recipe.Rate then
+		emitter.Rate = recipe.Rate
+	end
+	if recipe.Lifetime then
+		emitter.Lifetime = recipe.Lifetime
+	end
+	if recipe.Speed then
+		emitter.Speed = recipe.Speed
+	end
+	if recipe.Size then
+		emitter.Size = recipe.Size
+	end
+	if recipe.Transparency then
+		emitter.Transparency = recipe.Transparency
+	end
+	if recipe.Color then
+		emitter.Color = recipe.Color
+	end
+	if recipe.LightEmission then
+		emitter.LightEmission = recipe.LightEmission
+	end
+	if recipe.LightInfluence then
+		emitter.LightInfluence = recipe.LightInfluence
+	end
+	if recipe.SpreadAngle then
+		emitter.SpreadAngle = recipe.SpreadAngle
+	end
+	if recipe.Acceleration then
+		emitter.Acceleration = recipe.Acceleration
+	end
+	if recipe.Drag then
+		emitter.Drag = recipe.Drag
+	end
+	if recipe.Rotation then
+		emitter.Rotation = recipe.Rotation
+	end
+	if recipe.RotSpeed then
+		emitter.RotSpeed = recipe.RotSpeed
+	end
+	if recipe.EmissionDirection then
+		emitter.EmissionDirection = recipe.EmissionDirection
+	end
+	if recipe.Texture then
+		emitter.Texture = recipe.Texture
+	end
+	if recipe.Shape then
+		emitter.Shape = recipe.Shape
+	end
 
 	emitter.Parent = parent
 	return emitter

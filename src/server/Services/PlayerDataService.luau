@@ -1,22 +1,44 @@
 --!strict
--- PlayerDataService: Manages player data persistence
--- Uses DataStoreService with session locking pattern
+-- PlayerDataService: Manages player data persistence via ProfileStore.
+-- ProfileStore provides real cross-server session locking, periodic auto-saving,
+-- reconciliation against the template, and BindToClose handling — replacing the
+-- previous hand-rolled DataStore + boolean "session lock" which could lose data
+-- on rejoin or concurrent-server writes.
 
 local Players = game:GetService("Players")
-local DataStoreService = game:GetService("DataStoreService")
-local RunService = game:GetService("RunService")
+local ServerScriptService = game:GetService("ServerScriptService")
 
-local IS_STUDIO = RunService:IsStudio()
+local ProfileStore = require(ServerScriptService.ServerPackages.ProfileStore)
 
 local PlayerDataService = {}
 
--- Configuration
 local DATA_STORE_NAME = "Skybloom_PlayerData_v1"
-local AUTO_SAVE_INTERVAL = 300 -- 5 minutes
-local DATA_TEMPLATE = {
+
+-- The canonical shape of a player's saved data. Reconcile() fills any missing
+-- keys on load, so adding a field here is backward-compatible.
+export type PlayerData = {
+	essence: number,
+	affinity: string,
+	totalEssencePlanted: number,
+	hasGardened: boolean,
+	bloomContributions: { [string]: number },
+	tutorialComplete: boolean,
+	biomesVisited: { [string]: boolean },
+	settings: {
+		musicVolume: number,
+		sfxVolume: number,
+		particleQuality: string,
+	},
+	firstJoinTimestamp: number,
+	lastPlayedTimestamp: number,
+	playTimeSeconds: number,
+}
+
+local DATA_TEMPLATE: PlayerData = {
 	essence = 0,
 	affinity = "",
 	totalEssencePlanted = 0,
+	hasGardened = false,
 	bloomContributions = {},
 	tutorialComplete = false,
 	biomesVisited = {},
@@ -30,154 +52,83 @@ local DATA_TEMPLATE = {
 	playTimeSeconds = 0,
 }
 
--- State
-local dataStore: DataStore = nil :: any
-local playerData: { [number]: { [string]: any } } = {}
-local sessionLocks: { [number]: boolean } = {}
+local playerStore = ProfileStore.New(DATA_STORE_NAME, DATA_TEMPLATE)
+-- Profiles for the currently-connected players, keyed by player.
+local profiles: { [Player]: any } = {}
 
-local function deepCopy(original: { [string]: any }): { [string]: any }
-	local copy = {}
-	for key, value in original do
-		if type(value) == "table" then
-			copy[key] = deepCopy(value :: any)
-		else
-			copy[key] = value
-		end
-	end
-	return copy
-end
+local function onPlayerAdded(player: Player)
+	local profile = playerStore:StartSessionAsync(`Player_{player.UserId}`, {
+		Cancel = function()
+			return player.Parent ~= Players
+		end,
+	})
 
-local function reconcile(data: { [string]: any }, template: { [string]: any }): { [string]: any }
-	for key, value in template do
-		if data[key] == nil then
-			if type(value) == "table" then
-				data[key] = deepCopy(value :: any)
-			else
-				data[key] = value
-			end
-		elseif type(data[key]) == "table" and type(value) == "table" then
-			reconcile(data[key] :: any, value :: any)
-		end
-	end
-	return data
-end
-
-local function loadData(player: Player): { [string]: any }?
-	-- In Studio, skip DataStore and return a fresh template
-	if IS_STUDIO then
-		print("[PlayerDataService] Studio mode: using in-memory data for", player.Name)
-		return deepCopy(DATA_TEMPLATE)
+	if profile == nil then
+		-- Only reached when the server is shutting down or the session could not start.
+		player:Kick("Failed to load your data. Please rejoin.")
+		return
 	end
 
-	local key = "Player_" .. player.UserId
+	profile:AddUserId(player.UserId) -- GDPR association
+	profile:Reconcile() -- fill in any keys added to DATA_TEMPLATE since last save
 
-	local success, result = pcall(function()
-		return dataStore:GetAsync(key)
+	profile.OnSessionEnd:Connect(function()
+		profiles[player] = nil
+		player:Kick("Your data session ended. Please rejoin.")
 	end)
 
-	if success then
-		if result then
-			return reconcile(result, DATA_TEMPLATE)
-		else
-			return deepCopy(DATA_TEMPLATE)
+	if player.Parent == Players then
+		profiles[player] = profile
+		profile.Data.lastPlayedTimestamp = os.time()
+		if profile.Data.firstJoinTimestamp == 0 then
+			profile.Data.firstJoinTimestamp = os.time()
 		end
+		print("[PlayerDataService] Loaded data for", player.Name)
 	else
-		warn("[PlayerDataService] Failed to load data for", player.Name, ":", result)
-		return nil
+		-- Player left before the session finished starting.
+		profile:EndSession()
 	end
 end
 
-local function saveData(userId: number): boolean
-	if IS_STUDIO then
-		return true -- No-op in Studio
-	end
-
-	local data = playerData[userId]
-	if not data then
-		return false
-	end
-
-	local key = "Player_" .. userId
-
-	local success, err = pcall(function()
-		dataStore:SetAsync(key, data)
-	end)
-
-	if not success then
-		warn("[PlayerDataService] Failed to save data for userId", userId, ":", err)
-	end
-
-	return success
-end
-
-function PlayerDataService.Init()
-	dataStore = DataStoreService:GetDataStore(DATA_STORE_NAME)
-end
+function PlayerDataService.Init() end
 
 function PlayerDataService.Start()
-	-- Handle player joins
-	Players.PlayerAdded:Connect(function(player)
-		local data = loadData(player)
-		if data then
-			playerData[player.UserId] = data
-			sessionLocks[player.UserId] = true
-			print("[PlayerDataService] Loaded data for", player.Name)
-		else
-			-- Retry once
-			task.wait(2)
-			data = loadData(player)
-			if data then
-				playerData[player.UserId] = data
-				sessionLocks[player.UserId] = true
-			else
-				player:Kick("Failed to load your data. Please rejoin.")
-			end
-		end
-	end)
+	-- Catch players who joined before this connection was made.
+	for _, player in Players:GetPlayers() do
+		task.spawn(onPlayerAdded, player)
+	end
 
-	-- Handle player leaves
+	Players.PlayerAdded:Connect(onPlayerAdded)
+
 	Players.PlayerRemoving:Connect(function(player)
-		if sessionLocks[player.UserId] then
-			saveData(player.UserId)
-			playerData[player.UserId] = nil
-			sessionLocks[player.UserId] = nil
+		local profile = profiles[player]
+		if profile then
+			profile:EndSession() -- final save + release the session lock
 		end
 	end)
-
-	-- Auto-save loop
-	task.spawn(function()
-		while true do
-			task.wait(AUTO_SAVE_INTERVAL)
-			for userId in sessionLocks do
-				task.spawn(saveData, userId)
-			end
-		end
-	end)
-
-	-- Save all on shutdown
-	game:BindToClose(function()
-		for userId in sessionLocks do
-			saveData(userId)
-		end
-	end)
+	-- Note: ProfileStore handles periodic auto-saving and BindToClose internally.
 end
 
-function PlayerDataService.GetData(player: Player): { [string]: any }?
-	return playerData[player.UserId]
+function PlayerDataService.GetData(player: Player): PlayerData?
+	local profile = profiles[player]
+	if profile then
+		return profile.Data
+	end
+	return nil
 end
 
 function PlayerDataService.SetValue(player: Player, key: string, value: any)
-	local data = playerData[player.UserId]
+	local data = PlayerDataService.GetData(player)
 	if data then
-		data[key] = value
+		(data :: any)[key] = value
 	end
 end
 
 function PlayerDataService.Increment(player: Player, key: string, amount: number): number?
-	local data = playerData[player.UserId]
-	if data and type(data[key]) == "number" then
-		data[key] += amount
-		return data[key]
+	local data = PlayerDataService.GetData(player)
+	if data and type((data :: any)[key]) == "number" then
+		(data :: any)[key] += amount
+		return (data :: any)[key]
 	end
 	return nil
 end

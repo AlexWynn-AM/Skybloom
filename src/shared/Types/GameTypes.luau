@@ -10,8 +10,6 @@ export type VisualStage = number -- 0=Barren, 1=Sprouting, 2=Growing, 3=Thriving
 export type BloomPointState = {
 	currentBloom: number,
 	affinity: string,
-	lastPlantedBy: number,
-	lastPlantedAt: number,
 }
 
 export type IslandState = {
@@ -70,13 +68,15 @@ export type AffinityDef = {
 	description: string,
 }
 
+-- Matches BloomPointConfig.Archetypes[biome][affinity]. The required fields are what
+-- every entry actually defines today; maxBloom/essenceCost are optional per-archetype
+-- overrides (default to BloomPointConfig.DEFAULT_MAX_BLOOM / BASE_PLANT_COST).
 export type BloomPointArchetype = {
 	name: string,
-	affinity: AffinityType | "Any",
-	maxBloom: number,
-	growthStages: number,
-	baseEssenceCost: number,
+	stages: number,
 	description: string,
+	maxBloom: number?,
+	essenceCost: number?,
 }
 
 export type BiomeUnlockCondition = {

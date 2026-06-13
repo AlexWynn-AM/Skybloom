@@ -3,6 +3,12 @@
 -- All islands are floating in the sky. Y=100 is the base altitude.
 -- Biomes are separated along the X axis with ~300 stud gaps.
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local GameTypes = require(ReplicatedStorage.Shared.Types.GameTypes)
+
+type IslandConfig = GameTypes.IslandConfig
+
 local BiomeConfig = {}
 
 -- Biome metadata
@@ -347,10 +353,10 @@ BiomeConfig.Islands = {
 		bloomPointCount = 4,
 		essenceSpawnCount = 2,
 	},
-}
+} :: { IslandConfig }
 
 -- Get all islands for a specific biome
-function BiomeConfig.GetIslandsByBiome(biome: string): { any }
+function BiomeConfig.GetIslandsByBiome(biome: string): { IslandConfig }
 	local result = {}
 	for _, island in BiomeConfig.Islands do
 		if island.biome == biome then
@@ -361,7 +367,7 @@ function BiomeConfig.GetIslandsByBiome(biome: string): { any }
 end
 
 -- Get a specific island config by id
-function BiomeConfig.GetIsland(id: string): any
+function BiomeConfig.GetIsland(id: string): IslandConfig?
 	for _, island in BiomeConfig.Islands do
 		if island.id == id then
 			return island

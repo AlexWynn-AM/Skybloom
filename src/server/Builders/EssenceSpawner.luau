@@ -16,15 +16,18 @@ local BIOME_VALUES: { [string]: { min: number, max: number } } = {
 	starlight_canopy = { min = 8, max = 15 },
 }
 
-function EssenceSpawner.Place(islandModel: Model, config: {
-	id: string,
-	biome: string,
-	position: Vector3,
-	radius: number,
-	thickness: number,
-	essenceSpawnCount: number,
-	shapeSeed: number,
-}): { BasePart }
+function EssenceSpawner.Place(
+	islandModel: Model,
+	config: {
+		id: string,
+		biome: string,
+		position: Vector3,
+		radius: number,
+		thickness: number,
+		essenceSpawnCount: number,
+		shapeSeed: number,
+	}
+): { BasePart }
 	local spawns = {}
 	local rng = Random.new(config.shapeSeed + 9000) -- Different seed offset
 	local pos = config.position

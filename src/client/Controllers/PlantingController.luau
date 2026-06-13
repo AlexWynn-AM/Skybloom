@@ -14,6 +14,9 @@ local BloomPointConfig = require(ReplicatedStorage.Shared.Config.BloomPointConfi
 local AffinityConfig = require(ReplicatedStorage.Shared.Config.AffinityConfig)
 
 local INTERACT_RANGE = BloomPointConfig.PLANT_RANGE
+local SWITCH_DETECT_RANGE = INTERACT_RANGE * 3 -- wider radius used to detect "can switch affinity"
+local PROXIMITY_INTERVAL = 0.2 -- seconds between proximity classifications (~5x/sec; points don't move)
+local proximityAccumulator = 0
 local player: Player = nil :: any
 local playerAffinity = ""
 local isNearBloomPoint = false
@@ -92,8 +95,15 @@ function PlantingController.Start()
 		end
 	end)
 
-	-- Proximity check loop — just detect if any bloom point is nearby
-	RunService.Heartbeat:Connect(function()
+	-- Proximity check loop — just detect if any bloom point is nearby.
+	-- Throttled to ~5x/sec: bloom points are static, so a full per-frame tag scan is wasteful.
+	RunService.Heartbeat:Connect(function(dt: number)
+		proximityAccumulator += dt
+		if proximityAccumulator < PROXIMITY_INTERVAL then
+			return
+		end
+		proximityAccumulator = 0
+
 		local character = player.Character
 		local rootPart = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if not rootPart then
@@ -116,7 +126,7 @@ function PlantingController.Start()
 				continue
 			end
 			local dist = (rootPart.Position - marker.Position).Magnitude
-			if dist >= INTERACT_RANGE * 3 then -- wider check for switch detection
+			if dist >= SWITCH_DETECT_RANGE then -- wider check for switch detection
 				continue
 			end
 
@@ -164,7 +174,9 @@ function PlantingController.Start()
 			return
 		end
 
-		if input.KeyCode == Enum.KeyCode.E or input.KeyCode == Enum.KeyCode.F then
+		-- Only [E] plants — the prompt advertises [E], so accepting [F] too was an
+		-- undocumented second bind (and a double-plant hazard). Keep it to [E].
+		if input.KeyCode == Enum.KeyCode.E then
 			if isNearBloomPoint then
 				local now = tick()
 				if now - lastPlantTime < BloomPointConfig.PLANT_COOLDOWN then

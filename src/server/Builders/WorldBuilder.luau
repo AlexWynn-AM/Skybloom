@@ -47,8 +47,14 @@ function WorldBuilder.Build()
 		totalParts += partCount
 		totalIslands += 1
 
-		print(string.format("[WorldBuilder] Built %s (%s) — %d instances",
-			islandConfig.id, islandConfig.biome, partCount))
+		print(
+			string.format(
+				"[WorldBuilder] Built %s (%s) — %d instances",
+				islandConfig.id,
+				islandConfig.biome,
+				partCount
+			)
+		)
 	end
 
 	-- Create the sky (a large kill zone far below to catch falling players)

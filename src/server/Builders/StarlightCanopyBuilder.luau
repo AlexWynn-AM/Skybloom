@@ -1,24 +1,13 @@
 --!strict
 -- StarlightCanopyBuilder: Adds aurora/light features to the highest islands
 
+local ServerScriptService = game:GetService("ServerScriptService")
+
 local StarlightCanopyBuilder = {}
 
-local BARREN_GRAY = Color3.fromRGB(120, 115, 110)
-
-local function makePart(parent: Instance, name: string, size: Vector3, cframe: CFrame, color: Color3, material: Enum.Material?): BasePart
-	local part = Instance.new("Part")
-	part.Name = name
-	part.Size = size
-	part.CFrame = cframe
-	part.Anchored = true
-	part.Material = material or Enum.Material.SmoothPlastic
-	part.TopSurface = Enum.SurfaceType.Smooth
-	part.BottomSurface = Enum.SurfaceType.Smooth
-	part:SetAttribute("BiomeColor", color)
-	part.Color = BARREN_GRAY
-	part.Parent = parent
-	return part
-end
+local BuildUtil = require(ServerScriptService.Server.Builders.BuildUtil)
+local makePart = BuildUtil.makePart
+local BARREN_GRAY = BuildUtil.BARREN_GRAY
 
 function StarlightCanopyBuilder.Enhance(islandModel: Model, islandConfig: any)
 	local pos = islandConfig.position
@@ -40,7 +29,9 @@ function StarlightCanopyBuilder.Enhance(islandModel: Model, islandConfig: any)
 		local height = rng:NextNumber(12, 25)
 
 		-- Spire base
-		makePart(folder, "SpireBase_" .. i,
+		makePart(
+			folder,
+			"SpireBase_" .. i,
 			Vector3.new(rng:NextNumber(3, 5), height, rng:NextNumber(3, 5)),
 			CFrame.new(sX, sY + height / 2, sZ),
 			Color3.fromRGB(rng:NextInteger(100, 140), rng:NextInteger(90, 130), rng:NextInteger(150, 200)),
@@ -48,7 +39,9 @@ function StarlightCanopyBuilder.Enhance(islandModel: Model, islandConfig: any)
 		)
 
 		-- Spire tip (stage 3 — glowing when bloomed)
-		local tip = makePart(folder, "SpireTip_" .. i,
+		local tip = makePart(
+			folder,
+			"SpireTip_" .. i,
 			Vector3.new(2, 4, 2),
 			CFrame.new(sX, sY + height + 2, sZ),
 			Color3.fromRGB(255, 240, 180),
@@ -69,7 +62,9 @@ function StarlightCanopyBuilder.Enhance(islandModel: Model, islandConfig: any)
 		local lY = pos.Y + t / 2
 
 		-- Pedestal
-		makePart(folder, "LanternBase_" .. i,
+		makePart(
+			folder,
+			"LanternBase_" .. i,
 			Vector3.new(2, 3, 2),
 			CFrame.new(lX, lY + 1.5, lZ),
 			Color3.fromRGB(140, 130, 170),
@@ -98,7 +93,9 @@ function StarlightCanopyBuilder.Enhance(islandModel: Model, islandConfig: any)
 		local bX = pos.X + math.cos(bridgeAngle) * (r * 0.4)
 		local bZ = pos.Z + math.sin(bridgeAngle) * (r * 0.4)
 
-		local glassPlatform = makePart(folder, "GlassPlatform",
+		local glassPlatform = makePart(
+			folder,
+			"GlassPlatform",
 			Vector3.new(12, 0.5, 6),
 			CFrame.new(bX, pos.Y + t / 2 + 0.25, bZ) * CFrame.Angles(0, bridgeAngle, 0),
 			Color3.fromRGB(200, 200, 255),

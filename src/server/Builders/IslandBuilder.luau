@@ -2,82 +2,13 @@
 -- IslandBuilder: Procedural floating island geometry generator
 -- Creates the base rock mass for each island from config parameters
 
+local ServerScriptService = game:GetService("ServerScriptService")
+
 local IslandBuilder = {}
 
-local BARREN_GRAY = Color3.fromRGB(120, 115, 110)
-
--- Biome-specific vivid color palettes (stored as BiomeColor attribute on each part)
-local BIOME_PALETTES: { [string]: { Color3 } } = {
-	hearth = {
-		Color3.fromRGB(180, 160, 120), -- warm sandstone
-		Color3.fromRGB(160, 140, 110), -- tan
-		Color3.fromRGB(140, 130, 100), -- earth
-		Color3.fromRGB(100, 160, 80),  -- grass green
-	},
-	verdant_rise = {
-		Color3.fromRGB(80, 160, 60),   -- forest green
-		Color3.fromRGB(100, 180, 80),  -- meadow green
-		Color3.fromRGB(140, 120, 80),  -- bark brown
-		Color3.fromRGB(160, 200, 100), -- light green
-	},
-	crystal_depths = {
-		Color3.fromRGB(80, 70, 100),   -- dark purple stone
-		Color3.fromRGB(100, 80, 130),  -- amethyst
-		Color3.fromRGB(60, 60, 80),    -- deep slate
-		Color3.fromRGB(140, 100, 180), -- crystal purple
-	},
-	coral_shallows = {
-		Color3.fromRGB(100, 160, 170), -- sea stone
-		Color3.fromRGB(120, 180, 190), -- aqua
-		Color3.fromRGB(80, 140, 150),  -- deep teal
-		Color3.fromRGB(160, 200, 200), -- pale blue
-	},
-	starlight_canopy = {
-		Color3.fromRGB(120, 110, 160), -- twilight stone
-		Color3.fromRGB(140, 130, 180), -- lavender
-		Color3.fromRGB(100, 90, 140),  -- indigo
-		Color3.fromRGB(160, 150, 200), -- pale violet
-	},
-}
-
-local function makePart(parent: Instance, size: Vector3, cframe: CFrame, biome: string, rng: Random): BasePart
-	local part = Instance.new("Part")
-	part.Size = size
-	part.CFrame = cframe
-	part.Anchored = true
-	part.Material = Enum.Material.SmoothPlastic
-	part.TopSurface = Enum.SurfaceType.Smooth
-	part.BottomSurface = Enum.SurfaceType.Smooth
-	part.CastShadow = size.X > 4 or size.Z > 4 -- Only cast shadows on larger parts
-
-	-- Store the vivid color, display as barren gray initially
-	local palette = BIOME_PALETTES[biome] or BIOME_PALETTES.hearth
-	local vividColor = palette[rng:NextInteger(1, #palette)]
-	part:SetAttribute("BiomeColor", vividColor)
-	part.Color = BARREN_GRAY
-
-	part.Parent = parent
-	return part
-end
-
-local function makeWedge(parent: Instance, size: Vector3, cframe: CFrame, biome: string, rng: Random): BasePart
-	local wedge = Instance.new("WedgePart")
-	wedge.Size = size
-	wedge.CFrame = cframe
-	wedge.Anchored = true
-	wedge.Material = Enum.Material.SmoothPlastic
-	wedge.TopSurface = Enum.SurfaceType.Smooth
-	wedge.BottomSurface = Enum.SurfaceType.Smooth
-	wedge.CastShadow = false
-
-	local palette = BIOME_PALETTES[biome] or BIOME_PALETTES.hearth
-	local vividColor = palette[rng:NextInteger(1, #palette)]
-	wedge:SetAttribute("BiomeColor", vividColor)
-	wedge.Color = BARREN_GRAY
-
-	wedge.Parent = parent
-	return wedge
-end
+local BuildUtil = require(ServerScriptService.Server.Builders.BuildUtil)
+local makePart = BuildUtil.makeBiomePart
+local makeWedge = BuildUtil.makeBiomeWedge
 
 function IslandBuilder.Build(config: {
 	id: string,
@@ -134,11 +65,7 @@ function IslandBuilder.Build(config: {
 		local edgeX = pos.X + math.cos(angle) * dist
 		local edgeZ = pos.Z + math.sin(angle) * dist
 		local edgeY = pos.Y + rng:NextNumber(-t * 0.3, t * 0.2)
-		local edgeSize = Vector3.new(
-			rng:NextNumber(4, 10),
-			rng:NextNumber(2, t * 0.8),
-			rng:NextNumber(4, 10)
-		)
+		local edgeSize = Vector3.new(rng:NextNumber(4, 10), rng:NextNumber(2, t * 0.8), rng:NextNumber(4, 10))
 		local edge = makePart(model, edgeSize, CFrame.new(edgeX, edgeY, edgeZ), config.biome, rng)
 		edge.Name = "Edge_" .. i
 	end
@@ -152,11 +79,7 @@ function IslandBuilder.Build(config: {
 		local stalHeight = rng:NextNumber(4, 12)
 		local stalY = pos.Y - t / 2 - stalHeight / 2
 
-		local stalSize = Vector3.new(
-			rng:NextNumber(2, 5),
-			stalHeight,
-			rng:NextNumber(2, 5)
-		)
+		local stalSize = Vector3.new(rng:NextNumber(2, 5), stalHeight, rng:NextNumber(2, 5))
 		local stal = makeWedge(model, stalSize, CFrame.new(stalX, stalY, stalZ), config.biome, rng)
 		stal.Name = "Stalactite_" .. i
 	end
